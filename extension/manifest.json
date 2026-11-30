@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MathIR Search",
+  "version": "1.0.0",
+  "description": "Tìm kiếm công thức và bài toán tiếng Việt/LaTeX trực tiếp từ trình duyệt bằng MathIR Hybrid.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MathIR Search"
+  },
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"]
+}
