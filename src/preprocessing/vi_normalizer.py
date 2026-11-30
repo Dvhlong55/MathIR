@@ -1,5 +1,8 @@
+import os
 import re
-from typing import List, Tuple, Optional
+import sqlite3
+import time
+from typing import Any, List, Optional, Tuple
 from deep_translator import GoogleTranslator
 
 # Bắt đầy đủ các dạng bao công thức LaTeX: $$, $, \(, \[, và \begin{env}...\end{env}
@@ -7,9 +10,12 @@ LATEX_PATTERN = re.compile(
     r'\$\$[\s\S]+?\$\$|\$[^$]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\\begin\{([a-zA-Z0-9*]+)\}[\s\S]+?\\end\{\1\}'
 )
 
-# Bắt lại placeholder MATHTOKENiX (hoặc fallback __MATH_i__)
+# Bắt lại placeholder VARi (ưu tiên mới), MATHTOKENiX, hoặc __MATH_i__ (tương thích ngược)
 PLACEHOLDER_RESTORE_PATTERN = re.compile(
-    r'MATHTOKEN(\d+)X|__\s*MATH_\s*(\d+)\s*__', flags=re.IGNORECASE
+    r'\bVAR\s*(\d+)\b|MATHTOKEN(\d+)X|__\s*MATH_\s*(\d+)\s*__', flags=re.IGNORECASE
+)
+_ANY_PLACEHOLDER_RE = re.compile(
+    r'\bVAR\s*\d+\b|MATHTOKEN\d+X|__\s*MATH_\s*\d+\s*__', flags=re.IGNORECASE
 )
 
 # 1. Bảng bung từ viết tắt toán học và mẫu lọc khẩu ngữ
@@ -102,8 +108,8 @@ VI_DISAMBIGUATION = [
 # 2. Bảng hậu chuẩn hóa tiếng Anh sau dịch (ép về chuẩn ngữ liệu MathBERT)
 POST_EN_RULES = [
     # Đổi For/Give/Let/Suppose ở đầu câu về Given
-    (r'^(?:For|Give|Let|Suppose)\s+(?=MATHTOKEN\d+X|__MATH_\d+__|positive\b|real\b|integer\b|all\b|the\b|a\b|an\b)', 'Given '),
-    (r'^Given\s+that\s+(?=MATHTOKEN\d+X|__MATH_\d+__)', 'Given '),
+    (r'^(?:For|Give|Let|Suppose)\s+(?=VAR\d+|MATHTOKEN\d+X|__MATH_\d+__|positive\b|real\b|integer\b|all\b|the\b|a\b|an\b)', 'Given '),
+    (r'^Given\s+that\s+(?=VAR\d+|MATHTOKEN\d+X|__MATH_\d+__)', 'Given '),
     (r'\bGiven\s+function\b', 'Given the function'),
     (r'\bGiven\s+pyramid\b', 'Given pyramid'),
     (r'\blateral\s+edge\b', 'Lateral edge'),
@@ -290,6 +296,7 @@ MATH_DICT = {
     "người": "people",
     "nữ": "females",
     "với": "with",
+    "của": "of",
     "và": "and",
     "từ": "from",
     "đến": "to",
@@ -302,13 +309,154 @@ MATH_DICT = {
 }
 
 
-def mask_formulas(text: str) -> Tuple[str, List[str]]:
-    """Tách tất cả khối công thức LaTeX và thay thế bằng placeholder ' MATHTOKENiX '."""
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+DEFAULT_CACHE_PATH = os.path.join(_PROJECT_ROOT, "data", "processed", "vi_en_cache.db")
+DEFAULT_CT2_MODEL_DIR = os.path.join(_PROJECT_ROOT, "baselines", "vinai-translate-vi2en-v2-ct2")
+
+
+class SQLiteTranslationCache:
+    """Persistent SQLite cache keyed by masked/disambiguated Vietnamese sentence templates."""
+
+    def __init__(self, db_path: str = DEFAULT_CACHE_PATH):
+        self.db_path = db_path
+        parent = os.path.dirname(db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.db_path, timeout=5.0)
+
+    def _init_db(self) -> None:
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS translations (
+                        cache_key TEXT PRIMARY KEY,
+                        en_text TEXT NOT NULL,
+                        backend TEXT NOT NULL,
+                        updated_at REAL NOT NULL
+                    )
+                    """
+                )
+        finally:
+            conn.close()
+
+    def get(self, key: str) -> Optional[str]:
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT en_text FROM translations WHERE cache_key = ?", (key,)
+            ).fetchone()
+            return row[0] if row else None
+        finally:
+            conn.close()
+
+    def set(self, key: str, en_text: str, backend: str = "nmt") -> None:
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO translations (cache_key, en_text, backend, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(cache_key) DO UPDATE SET
+                        en_text = excluded.en_text,
+                        backend = excluded.backend,
+                        updated_at = excluded.updated_at
+                    """,
+                    (key, en_text, backend, time.time()),
+                )
+        finally:
+            conn.close()
+
+
+class LocalCT2Translator:
+    """Optional offline CTranslate2 INT8 wrapper for vinai/vinai-translate-vi2en-v2."""
+
+    def __init__(self, model_dir: Optional[str] = None, src_lang: str = "vi_VN", tgt_lang: str = "en_XX"):
+        self.model_dir = model_dir or os.environ.get("MATHIR_CT2_MODEL_DIR", DEFAULT_CT2_MODEL_DIR)
+        self.src_lang = src_lang
+        self.tgt_lang = tgt_lang
+        self._translator: Any = None
+        self._tokenizer: Any = None
+        self._load_attempted = False
+
+    def is_available(self) -> bool:
+        if self._translator is not None and self._tokenizer is not None:
+            return True
+        if self._load_attempted:
+            return False
+        self._load_attempted = True
+        if not os.path.isdir(self.model_dir):
+            return False
+        try:
+            import ctranslate2
+            from transformers import AutoTokenizer
+
+            self._tokenizer = AutoTokenizer.from_pretrained(self.model_dir, src_lang=self.src_lang)
+            self._translator = ctranslate2.Translator(self.model_dir, device="cpu", compute_type="int8")
+            return True
+        except Exception:
+            self._translator = None
+            self._tokenizer = None
+            return False
+
+    def translate(self, text: str) -> Optional[str]:
+        if not self.is_available():
+            return None
+        tokenizer = self._tokenizer
+        translator = self._translator
+        if tokenizer is None or translator is None:
+            return None
+        try:
+            tokens = tokenizer.convert_ids_to_tokens(tokenizer.encode(text))
+            target_prefix = [[self.tgt_lang]]
+            results = translator.translate_batch([tokens], target_prefix=target_prefix)
+            if not results or not results[0].hypotheses:
+                return None
+            out_tokens = results[0].hypotheses[0]
+            if out_tokens and out_tokens[0] == self.tgt_lang:
+                out_tokens = out_tokens[1:]
+            ids = tokenizer.convert_tokens_to_ids(out_tokens)
+            return tokenizer.decode(ids, skip_special_tokens=True).strip()
+        except Exception:
+            return None
+
+
+_DEFAULT_CACHE: Optional[SQLiteTranslationCache] = None
+_DEFAULT_CT2 = LocalCT2Translator()
+_GOOGLE_COOLDOWN_UNTIL: float = 0.0
+
+
+def get_translation_cache(db_path: str = DEFAULT_CACHE_PATH) -> SQLiteTranslationCache:
+    global _DEFAULT_CACHE
+    if _DEFAULT_CACHE is None or _DEFAULT_CACHE.db_path != db_path:
+        _DEFAULT_CACHE = SQLiteTranslationCache(db_path=db_path)
+    return _DEFAULT_CACHE
+
+
+def extract_formulas(text: str) -> List[str]:
+    """Trích danh sách đầy đủ các khối công thức LaTeX theo đúng thứ tự xuất hiện."""
+    if not text:
+        return []
+    return [m.group(0) for m in LATEX_PATTERN.finditer(text)]
+
+
+def verify_latex_integrity(original_query: str, normalized_query: str) -> bool:
+    """Kiểm tra toàn bộ công thức LaTeX trong câu gốc và câu đã dịch trùng khớp 100%."""
+    return extract_formulas(original_query) == extract_formulas(normalized_query)
+
+
+def mask_formulas(text: str, placeholder_prefix: str = "VAR") -> Tuple[str, List[str]]:
+    """Tách tất cả khối công thức LaTeX và thay thế bằng placeholder thân thiện NMT (' VARi ')."""
     formulas: List[str] = []
 
     def _replace(match: re.Match) -> str:
         formulas.append(match.group(0))
-        return f" MATHTOKEN{len(formulas) - 1}X "
+        return f" {placeholder_prefix}{len(formulas) - 1} "
 
     masked_text = LATEX_PATTERN.sub(_replace, text)
     return masked_text, formulas
@@ -320,6 +468,13 @@ def expand_shorthand_and_clean(query: str) -> str:
     for pattern, full_phrase in VI_SHORTHAND_MAP.items():
         cleaned = re.sub(pattern, full_phrase, cleaned, flags=re.IGNORECASE)
     return cleaned
+
+
+def count_meaningful_vi_words(masked_cleaned_text: str) -> int:
+    """Đếm số từ lời văn ngoài các placeholder công thức để định tuyến truy vấn."""
+    text_only = _ANY_PLACEHOLDER_RE.sub(" ", masked_cleaned_text)
+    words = re.findall(r"[a-zA-Z0-9À-ỹ_]+", text_only)
+    return len(words)
 
 
 def strip_untranslated_vi_words(en_masked_text: str) -> str:
@@ -359,25 +514,69 @@ def apply_math_dictionary(text: str) -> str:
     return result
 
 
-def translate_text(masked_text: str) -> str:
-    """Dịch câu đã che công thức: Khử đa nghĩa -> NMT tiếng Việt nguyên câu -> Hậu chuẩn hóa tiếng Anh -> Lọc từ tiếng Việt sót lại."""
-    disambiguated = disambiguate_vi_math(masked_text)
-    try:
-        translated = GoogleTranslator(source='vi', target='en').translate(disambiguated)
-        if translated:
-            return strip_untranslated_vi_words(canonicalize_en_math(translated))
-    except Exception:
-        pass
-    # Dự phòng offline hoặc khi bị giới hạn request Google
+def translate_text(
+    masked_text: str,
+    use_cache: bool = True,
+    offline_only: Optional[bool] = None,
+    cache: Optional[SQLiteTranslationCache] = None,
+) -> str:
+    """Dịch câu đã che công thức: Cache SQLite -> Local CT2 NMT / GoogleTranslator -> MATH_DICT fallback."""
+    disambiguated = re.sub(r"\s+", " ", disambiguate_vi_math(masked_text)).strip()
+    if not disambiguated:
+        return ""
+
+    if offline_only is None:
+        offline_only = os.environ.get("MATHIR_OFFLINE", "").strip().lower() in {"1", "true", "yes"}
+
+    active_cache = (cache or get_translation_cache()) if use_cache else None
+    if active_cache is not None:
+        cached = active_cache.get(disambiguated)
+        if cached is not None:
+            return cached
+
+    translated: Optional[str] = None
+    backend_used = "dict"
+
+    # 1. Local offline CTranslate2 INT8 (vinai-translate-vi2en-v2) nếu đã cài sẵn
+    ct2_out = _DEFAULT_CT2.translate(disambiguated)
+    if ct2_out:
+        translated = ct2_out
+        backend_used = "ct2_int8"
+
+    # 2. Online GoogleTranslator nếu chưa có local CT2, không ở chế độ offline và chưa bị cooldown
+    global _GOOGLE_COOLDOWN_UNTIL
+    if not translated and not offline_only and time.time() >= _GOOGLE_COOLDOWN_UNTIL:
+        try:
+            g_out = GoogleTranslator(source='vi', target='en').translate(disambiguated)
+            if g_out:
+                translated = g_out
+                backend_used = "google"
+        except Exception as exc:
+            # Circuit breaker 60s khi bị Google rate-limit/mất mạng để tránh nghẽn 8s mỗi query
+            if "TooManyRequests" in type(exc).__name__ or "TooManyRequests" in str(exc) or "Connection" in type(exc).__name__:
+                _GOOGLE_COOLDOWN_UNTIL = time.time() + 60.0
+            else:
+                _GOOGLE_COOLDOWN_UNTIL = time.time() + 15.0
+            translated = None
+
+    if translated:
+        final_en = strip_untranslated_vi_words(canonicalize_en_math(translated))
+        if active_cache is not None:
+            active_cache.set(disambiguated, final_en, backend=backend_used)
+        return final_en
+
+    # 3. Dự phòng từ điển tĩnh khi mất mạng hoàn toàn và chưa có cache
     return strip_untranslated_vi_words(canonicalize_en_math(apply_math_dictionary(disambiguated)))
 
 
 def sanitize_placeholder_spacing(text: str) -> str:
-    """Chuẩn hóa khoảng trắng quanh placeholder MATHTOKEN trước khi unmask để tránh dính chữ."""
-    # Tách chữ bị dính liền trước placeholder (VD: GivenMATHTOKEN0X -> Given MATHTOKEN0X)
-    text = re.sub(r'([a-zA-Z0-9])(MATHTOKEN\d+X|__\s*MATH_\s*\d+\s*__)', r'\1 \2', text)
-    # Tách chữ bị dính liền sau placeholder (VD: MATHTOKEN0Xfor -> MATHTOKEN0X for)
-    text = re.sub(r'(MATHTOKEN\d+X|__\s*MATH_\s*\d+\s*__)([a-zA-Z0-9])', r'\1 \2', text)
+    """Chuẩn hóa khoảng trắng quanh placeholder VARi / MATHTOKENiX trước khi unmask để tránh dính chữ."""
+    # Tách chữ dính trước placeholder (VD: GivenVAR0 -> Given VAR0, GivenMATHTOKEN0X -> Given MATHTOKEN0X)
+    text = re.sub(r'([a-zA-Z0-9])(VAR\d+|MATHTOKEN\d+X|__\s*MATH_\s*\d+\s*__)', r'\1 \2', text)
+    # Tách chữ dính sau placeholder (VD: VAR0for -> VAR0 for, MATHTOKEN0Xfor -> MATHTOKEN0X for)
+    text = re.sub(r'(VAR\d+|MATHTOKEN\d+X|__\s*MATH_\s*\d+\s*__)([a-zA-Z])', r'\1 \2', text)
+    # Chuẩn hóa biến thể NMT tách khoảng trắng giữa VAR và số (VD: Var 0 -> VAR0)
+    text = re.sub(r'\bVAR\s+(\d+)\b', r'VAR\1', text, flags=re.IGNORECASE)
     # Xóa khoảng trắng thừa trước dấu chấm, phẩy
     text = re.sub(r'\s+([.,;:?!])', r'\1', text)
     return re.sub(r'[ \t]+', ' ', text).strip()
@@ -391,7 +590,9 @@ def unmask_formulas(text: str, formulas: List[str]) -> str:
     text = sanitize_placeholder_spacing(text)
 
     def _restore(match: re.Match) -> str:
-        idx_str = match.group(1) if match.group(1) is not None else match.group(2)
+        idx_str = match.group(1) if match.group(1) is not None else (
+            match.group(2) if match.group(2) is not None else match.group(3)
+        )
         idx = int(idx_str)
         if 0 <= idx < len(formulas):
             return formulas[idx]
@@ -400,6 +601,7 @@ def unmask_formulas(text: str, formulas: List[str]) -> str:
     restored = PLACEHOLDER_RESTORE_PATTERN.sub(_restore, text)
     # Fallback thay thế trực tiếp nếu còn sót
     for i, formula in enumerate(formulas):
+        restored = restored.replace(f"VAR{i}", formula)
         restored = restored.replace(f"MATHTOKEN{i}X", formula)
         restored = restored.replace(f"__MATH_{i}__", formula)
 
@@ -408,13 +610,40 @@ def unmask_formulas(text: str, formulas: List[str]) -> str:
     return re.sub(r'[ \t]+', ' ', restored).strip()
 
 
-def normalize_vi_to_en(query: str) -> str:
-    """Hàm chính: Chuẩn hóa câu truy vấn toán học Tiếng Việt sang Tiếng Anh (v3)."""
+def normalize_vi_to_en(
+    query: str,
+    use_cache: bool = True,
+    offline_only: Optional[bool] = None,
+    cache: Optional[SQLiteTranslationCache] = None,
+) -> str:
+    """Hàm chính: Chuẩn hóa câu truy vấn toán học Tiếng Việt sang Tiếng Anh (có cache & kiểm chứng LaTeX)."""
     if not query or not query.strip():
         return query
     masked, formulas = mask_formulas(query)
     cleaned = expand_shorthand_and_clean(masked)
-    translated = translate_text(cleaned)
+    translated = translate_text(cleaned, use_cache=use_cache, offline_only=offline_only, cache=cache)
     result = unmask_formulas(translated, formulas)
+
+    # Bảo vệ 100% tính toàn vẹn LaTeX: nếu NMT làm rớt/xáo trộn placeholder thì fallback về từ điển tĩnh
+    if formulas and not verify_latex_integrity(query, result):
+        disambiguated = re.sub(r"\s+", " ", disambiguate_vi_math(cleaned)).strip()
+        fallback_en = strip_untranslated_vi_words(canonicalize_en_math(apply_math_dictionary(disambiguated)))
+        result = unmask_formulas(fallback_en, formulas)
     return result
+
+
+def route_query_for_search(
+    query: str,
+    min_vi_words: int = 2,
+    use_cache: bool = True,
+    offline_only: Optional[bool] = None,
+) -> Tuple[str, bool]:
+    """Query Router: nếu có công thức và phần lời văn < min_vi_words thì bỏ qua NMT, đi thẳng bằng LaTeX."""
+    if not query or not query.strip():
+        return query, True
+    masked, formulas = mask_formulas(query)
+    cleaned = expand_shorthand_and_clean(masked)
+    if formulas and count_meaningful_vi_words(cleaned) < min_vi_words:
+        return " ".join(formulas), True
+    return normalize_vi_to_en(query, use_cache=use_cache, offline_only=offline_only), False
 

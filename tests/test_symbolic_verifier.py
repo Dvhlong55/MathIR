@@ -75,9 +75,9 @@ def test_noisy_latex_cleaning_and_parse_error_fallback():
 
 
 def test_timeout_enforced_and_worker_recovers():
-    # High-degree multivariate polynomial expansion/simplification reliably exceeds 0.10s
+    # Numerically-equivalent heavy polynomial identity bypasses probe and exceeds 0.10s simplify timeout
     heavy_a = "(x + y + z + w + t + 1)**14"
-    heavy_b = "(x + y + z + w + t)**14"
+    heavy_b = "((x + y + z + w + t)**2 + 2*(x + y + z + w + t) + 1)**7"
     with TimeoutSymbolicVerifier(timeout_seconds=0.10) as verifier:
         res_timeout = verifier.verify_pair(heavy_a, heavy_b)
         assert res_timeout.status == VerificationStatus.TIMEOUT

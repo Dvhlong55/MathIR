@@ -10,15 +10,17 @@ Provides:
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import math
 import multiprocessing
+import random
 import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 from multiprocessing.connection import Connection
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
 class VerificationStatus(str, Enum):
@@ -167,6 +169,89 @@ def extract_math_candidates(raw_str: str) -> List[str]:
     return [stripped] if stripped else []
 
 
+def _extract_braced_arg(s: str, start: int) -> Tuple[Optional[str], int]:
+    """Read one `{...}` group with balanced braces, returning `(content, next_index)`."""
+    n = len(s)
+    i = start
+    while i < n and s[i].isspace():
+        i += 1
+    if i >= n or s[i] != "{":
+        return None, start
+    depth = 0
+    content_start = i + 1
+    while i < n:
+        if s[i] == "{":
+            depth += 1
+        elif s[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return s[content_start:i], i + 1
+        i += 1
+    return None, start
+
+
+def _latex_to_sympy_plain(cleaned: str) -> str:
+    """Lightweight pure-Python LaTeX -> SymPy fallback when lark/antlr are unavailable."""
+    s = cleaned
+
+    # Expand \frac{a}{b}, \dfrac{a}{b}, \tfrac{a}{b}, \cfrac{a}{b} (iteratively for nested fractions)
+    for _ in range(5):
+        m = re.search(r"\\(?:d|t|c)?frac\b", s)
+        if not m:
+            break
+        num, idx1 = _extract_braced_arg(s, m.end())
+        if num is None:
+            break
+        den, idx2 = _extract_braced_arg(s, idx1)
+        if den is None:
+            break
+        s = s[: m.start()] + f"(({num})/({den}))" + s[idx2:]
+
+    # Expand \sqrt[n]{a} and \sqrt{a}
+    for _ in range(5):
+        m = re.search(r"\\sqrt\b", s)
+        if not m:
+            break
+        pos = m.end()
+        while pos < len(s) and s[pos].isspace():
+            pos += 1
+        root_deg = None
+        if pos < len(s) and s[pos] == "[":
+            end_br = s.find("]", pos + 1)
+            if end_br != -1:
+                root_deg = s[pos + 1 : end_br].strip()
+                pos = end_br + 1
+        radicand, idx2 = _extract_braced_arg(s, pos)
+        if radicand is None:
+            break
+        repl = f"(({radicand})**(1/({root_deg})))" if root_deg else f"sqrt({radicand})"
+        s = s[: m.start()] + repl + s[idx2:]
+
+    # Trig/log power like \sin^2(x) or \cos^{2}(x) -> (sin(x))**2
+    s = re.sub(
+        r"\\(sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|log|ln)\s*\^\s*\{?([0-9]+)\}?\s*\(([^()]+)\)",
+        r"(\1(\3))**\2",
+        s,
+    )
+    replacements = [
+        (r"\\cdot\b", " * "),
+        (r"\\times\b", " * "),
+        (r"\\div\b", " / "),
+        (r"\\geq?\b", " >= "),
+        (r"\\leq?\b", " <= "),
+        (r"\\neq?\b", " != "),
+        (r"\\ln\b", "log"),
+        (r"\\(sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|exp|log|sqrt|pi|theta|alpha|beta|gamma)\b", r"\1"),
+    ]
+    for pat, rep in replacements:
+        s = re.sub(pat, rep, s)
+
+    # Convert remaining LaTeX grouping braces `{...}` to parentheses `(...)` if balanced
+    if "\\" not in s:
+        s = s.replace("{", "(").replace("}", ")")
+    return s
+
+
 def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tuple[Any, Optional[str]]:
     """Attempts SymPy `parse_latex` (with backend fallback) then `parse_expr`."""
     import sympy as sp
@@ -202,7 +287,7 @@ def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tu
             for backend in available_backends:
                 try:
                     parsed = parse_latex(cleaned, backend=backend)
-                    if isinstance(parsed, sp.Basic):
+                    if isinstance(parsed, sp.Basic) and not parsed.has(sp.Tuple):
                         return parsed, None
                     parse_errors.append(
                         f"parse_latex_{backend}:AmbiguousOrNonBasic:{type(parsed).__name__}"
@@ -210,7 +295,7 @@ def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tu
                 except TypeError:
                     try:
                         parsed = parse_latex(cleaned)
-                        if isinstance(parsed, sp.Basic):
+                        if isinstance(parsed, sp.Basic) and not parsed.has(sp.Tuple):
                             return parsed, None
                         parse_errors.append(f"parse_latex:NonBasic:{type(parsed).__name__}")
                     except Exception as exc:
@@ -219,11 +304,32 @@ def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tu
                 except Exception as exc:
                     parse_errors.append(f"parse_latex_{backend}:{type(exc).__name__}:{exc}")
 
-    # Normalize bare trig^2 shortcuts for plain-text parse_expr fallback
-    plain = re.sub(r"cos\^2\s*\(\s*([a-zA-Z0-9_]+)\s*\)", r"cos(\1)**2", cleaned)
+    # Normalize bare trig^2 shortcuts and pure-Python LaTeX constructs for parse_expr fallback
+    plain = _latex_to_sympy_plain(cleaned) if looks_like_latex else cleaned
+    plain = re.sub(r"cos\^2\s*\(\s*([a-zA-Z0-9_]+)\s*\)", r"cos(\1)**2", plain)
     plain = re.sub(r"sin\^2\s*\(\s*([a-zA-Z0-9_]+)\s*\)", r"sin(\1)**2", plain)
     plain = re.sub(r"\bcos\^2\b", "cos(x)**2", plain)
     plain = re.sub(r"\bsin\^2\b", "sin(x)**2", plain)
+    # Handle top-level relational operators in plain fallback (e.g., x >= 0, x < 0, a = b)
+    rel_match = re.match(r"^(.*?)\s*(>=|<=|!=|==|>|<)\s*(.*)$", plain)
+    if rel_match:
+        lhs_s, op_s, rhs_s = rel_match.groups()
+        try:
+            lhs_e = parse_expr(lhs_s, transformations=transformations)
+            rhs_e = parse_expr(rhs_s, transformations=transformations)
+            rel_cls = {
+                ">": sp.StrictGreaterThan,
+                "<": sp.StrictLessThan,
+                ">=": sp.GreaterThan,
+                "<=": sp.LessThan,
+                "==": sp.Eq,
+                "!=": sp.Ne,
+            }[op_s]
+            return rel_cls(lhs_e, rhs_e), None
+        except Exception as exc:
+            parse_errors.append(f"parse_rel:{type(exc).__name__}:{exc}")
+            return None, " | ".join(parse_errors)
+
     try:
         return parse_expr(plain, transformations=transformations), None
     except Exception as exc:
@@ -272,6 +378,65 @@ def parse_formula_safe(
     return None, None, last_error or "parse_failed"
 
 
+def canonicalize_symbols(expr_a: Any, expr_b: Any) -> Tuple[Any, Any, bool]:
+    """Ánh xạ free_symbols theo thứ tự chuẩn để xử lý a + 1/a == x + 1/x (alpha-renaming)."""
+    import sympy as sp
+
+    syms_a = sorted(expr_a.free_symbols, key=lambda s: s.name)
+    syms_b = sorted(expr_b.free_symbols, key=lambda s: s.name)
+    if len(syms_a) != len(syms_b):
+        return expr_a, expr_b, False
+    if not syms_a:
+        return expr_a, expr_b, True
+    canon = [sp.Symbol(f"_v{i}") for i in range(len(syms_a))]
+    ea = expr_a.xreplace(dict(zip(syms_a, canon)))
+    eb = expr_b.xreplace(dict(zip(syms_b, canon)))
+    return ea, eb, True
+
+
+def _iter_symbol_alignments(expr_a: Any, expr_b: Any) -> Iterator[Tuple[Any, Any]]:
+    """Use exact symbols when both sides share the same symbol set; otherwise canonical alpha-renaming."""
+    if expr_a.free_symbols == expr_b.free_symbols:
+        yield expr_a, expr_b
+        return
+    ea, eb, _ = canonicalize_symbols(expr_a, expr_b)
+    yield ea, eb
+
+
+def numerical_probe_equal(
+    expr_a: Any,
+    expr_b: Any,
+    n_points: int = 4,
+    tol: float = 1e-6,
+) -> bool:
+    """Loại nhanh cặp không tương đương trong < 1ms trước khi gọi sp.simplify."""
+    import sympy as sp
+
+    syms = sorted(expr_a.free_symbols | expr_b.free_symbols, key=lambda s: s.name)
+    try:
+        fn_a = sp.lambdify(syms, expr_a, modules="cmath")
+        fn_b = sp.lambdify(syms, expr_b, modules="cmath")
+    except Exception:
+        return True
+
+    rng = random.Random(42)
+    valid_checks = 0
+    for _ in range(n_points * 2):
+        vals = [complex(rng.uniform(1.3, 4.7), rng.uniform(0.2, 1.9)) for _ in syms]
+        try:
+            va, vb = fn_a(*vals), fn_b(*vals)
+            if not (math.isfinite(abs(va)) and math.isfinite(abs(vb))):
+                continue
+            if abs(va - vb) > tol * max(1.0, abs(va), abs(vb)):
+                return False
+            valid_checks += 1
+            if valid_checks >= n_points:
+                return True
+        except Exception:
+            continue
+    return True
+
+
 def _canonicalize_relational(rel: Any) -> Tuple[str, Any, Any]:
     """Normalizes `<` / `<=` into `>` / `>=` by swapping sides so `x > 0` matches `0 < x`."""
     op = rel.rel_op
@@ -285,7 +450,7 @@ def _canonicalize_relational(rel: Any) -> Tuple[str, Any, Any]:
 def evaluate_pair_core(
     str_a: str, str_b: str, preferred_backend: str = "lark"
 ) -> VerificationResult:
-    """Pure in-process SymPy comparison without process timeout wrapper."""
+    """Pure in-process SymPy comparison with alpha-renaming & <1ms numerical probing."""
     import sympy as sp
 
     t0 = time.perf_counter()
@@ -354,15 +519,25 @@ def evaluate_pair_core(
                     cand_expr_repr=str(expr_b),
                 )
 
-            if op_a in ("==", "!="):
-                diff_rel = sp.simplify((lhs_a - rhs_a) - (lhs_b - rhs_b))
-                alt_rel = sp.simplify((lhs_a - rhs_a) + (lhs_b - rhs_b))
-                is_equiv = diff_rel == 0 or alt_rel == 0
-                diff_str = "0" if is_equiv else str(diff_rel)
-            else:
-                diff_rel = sp.simplify((lhs_a - rhs_a) - (lhs_b - rhs_b))
-                is_equiv = diff_rel == 0
-                diff_str = "0" if is_equiv else str(diff_rel)
+            diff_a = lhs_a - rhs_a
+            diff_b = lhs_b - rhs_b
+            is_equiv = False
+            diff_str = "Numerical Probe Rejected"
+
+            for da, db in _iter_symbol_alignments(diff_a, diff_b):
+                if numerical_probe_equal(da, db):
+                    diff_rel = sp.simplify(da - db)
+                    if diff_rel == 0:
+                        is_equiv = True
+                        diff_str = "0"
+                        break
+                    diff_str = str(diff_rel)
+                if op_a in ("==", "!=") and numerical_probe_equal(da, -db):
+                    alt_rel = sp.simplify(da + db)
+                    if alt_rel == 0:
+                        is_equiv = True
+                        diff_str = "0"
+                        break
 
             return VerificationResult(
                 status=VerificationStatus.EQUIV_PROVEN if is_equiv else VerificationStatus.NOT_EQUIV,
@@ -375,25 +550,40 @@ def evaluate_pair_core(
                 cand_expr_repr=str(expr_b),
             )
 
-        diff = sp.simplify(expr_a - expr_b)
-        is_equiv = diff == 0
-        if not is_equiv:
+        is_equiv = False
+        diff_str = "Numerical Probe Rejected"
+        for ea, eb in _iter_symbol_alignments(expr_a, expr_b):
+            if not numerical_probe_equal(ea, eb):
+                continue
+            diff = sp.simplify(ea - eb)
+            if diff == 0:
+                is_equiv = True
+                diff_str = "0"
+                break
             trig_diff = sp.trigsimp(diff)
             if trig_diff == 0:
                 is_equiv = True
-                diff = 0
+                diff_str = "0"
+                break
+            diff_str = str(diff)
 
         return VerificationResult(
             status=VerificationStatus.EQUIV_PROVEN if is_equiv else VerificationStatus.NOT_EQUIV,
             is_symbolic_equivalent=bool(is_equiv),
             parse_success_query=True,
             parse_success_cand=True,
-            diff_repr=str(diff),
+            diff_repr=diff_str,
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             query_expr_repr=str(expr_a),
             cand_expr_repr=str(expr_b),
         )
     except Exception as exc:
+        def _safe_str(obj: Any) -> Optional[str]:
+            try:
+                return str(obj)
+            except Exception:
+                return None
+
         return VerificationResult(
             status=VerificationStatus.SIMPLIFY_ERROR,
             is_symbolic_equivalent=False,
@@ -402,8 +592,8 @@ def evaluate_pair_core(
             diff_repr=f"Simplify Error: {exc}",
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             error_detail=f"simplify_error:{type(exc).__name__}:{exc}",
-            query_expr_repr=str(expr_a),
-            cand_expr_repr=str(expr_b),
+            query_expr_repr=_safe_str(expr_a),
+            cand_expr_repr=_safe_str(expr_b),
         )
 
 
@@ -439,29 +629,34 @@ def _worker_loop(
 
 
 class TimeoutSymbolicVerifier:
-    """Windows-safe Stage 3 SymPy verifier with per-candidate timeout and telemetry."""
+    """Windows-safe Stage 3 SymPy verifier with parallel worker pool, timeout, and telemetry."""
 
     def __init__(
         self,
         timeout_seconds: float = 0.75,
         latex_backend: str = "lark",
         worker_startup_timeout: float = 15.0,
+        num_workers: int = 4,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if num_workers < 1:
+            raise ValueError("num_workers must be >= 1")
         self.timeout_seconds = float(timeout_seconds)
         self.latex_backend = latex_backend
         self.worker_startup_timeout = float(worker_startup_timeout)
+        self.num_workers = int(num_workers)
         self.stats = VerificationStats()
         self._ctx = multiprocessing.get_context("spawn")
-        self._proc: Optional[multiprocessing.Process] = None
-        self._req_send: Optional[Connection] = None
-        self._resp_recv: Optional[Connection] = None
+        self._workers: List[Optional[Tuple[multiprocessing.Process, Connection, Connection]]] = [
+            None
+        ] * self.num_workers
 
-    def _ensure_worker(self) -> None:
-        if self._proc is not None and self._proc.is_alive():
-            return
-        self._cleanup_worker(terminate=False)
+    def _ensure_worker(self, slot: int = 0) -> Tuple[multiprocessing.Process, Connection, Connection]:
+        existing = self._workers[slot]
+        if existing is not None and existing[0].is_alive():
+            return existing
+        self._cleanup_worker(slot=slot, terminate=False)
         req_recv, req_send = self._ctx.Pipe(duplex=False)
         resp_recv, resp_send = self._ctx.Pipe(duplex=False)
         proc = self._ctx.Process(
@@ -478,69 +673,69 @@ class TimeoutSymbolicVerifier:
             req_send.close()
             resp_recv.close()
             raise RuntimeError("SymPy worker process failed to initialize within startup timeout")
-        self._proc = proc
-        self._req_send = req_send
-        self._resp_recv = resp_recv
+        handle = (proc, req_send, resp_recv)
+        self._workers[slot] = handle
+        return handle
 
-    def _cleanup_worker(self, terminate: bool = True) -> None:
-        if self._req_send is not None:
+    def _cleanup_worker(self, slot: Optional[int] = None, terminate: bool = True) -> None:
+        slots = range(self.num_workers) if slot is None else [slot]
+        for idx in slots:
+            handle = self._workers[idx]
+            if handle is None:
+                continue
+            proc, req_send, resp_recv = handle
             try:
                 if not terminate:
-                    self._req_send.send(None)
+                    req_send.send(None)
             except Exception:
                 pass
-            try:
-                self._req_send.close()
-            except Exception:
-                pass
-            self._req_send = None
+            for conn in (req_send, resp_recv):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if terminate and proc.is_alive():
+                proc.terminate()
+            proc.join(timeout=1.0)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout=1.0)
+            self._workers[idx] = None
 
-        if self._resp_recv is not None:
-            try:
-                self._resp_recv.close()
-            except Exception:
-                pass
-            self._resp_recv = None
-
-        if self._proc is not None:
-            if terminate and self._proc.is_alive():
-                self._proc.terminate()
-            self._proc.join(timeout=1.0)
-            if self._proc.is_alive():
-                self._proc.kill()
-                self._proc.join(timeout=1.0)
-            self._proc = None
+    @staticmethod
+    def _fast_unsupported_result(query_formula: str, cand_formula: str) -> Optional[VerificationResult]:
+        unsup_q = has_unsupported_syntax(query_formula)
+        unsup_c = has_unsupported_syntax(cand_formula)
+        if not (unsup_q or unsup_c):
+            return None
+        reason = unsup_q or unsup_c
+        return VerificationResult(
+            status=VerificationStatus.UNSUPPORTED_SYNTAX,
+            is_symbolic_equivalent=False,
+            parse_success_query=unsup_q is None,
+            parse_success_cand=unsup_c is None,
+            diff_repr=f"Unsupported ({reason})",
+            latency_ms=0.0,
+            error_detail=f"unsupported:{reason}",
+        )
 
     def verify_pair(self, query_formula: str, cand_formula: str) -> VerificationResult:
         """Verifies algebraic equivalence within `timeout_seconds` and records stats."""
-        # Fast-path syntax check in parent avoids IPC wait on obvious unsupported strings
-        unsup_q = has_unsupported_syntax(query_formula)
-        unsup_c = has_unsupported_syntax(cand_formula)
-        if unsup_q or unsup_c:
-            reason = unsup_q or unsup_c
-            res = VerificationResult(
-                status=VerificationStatus.UNSUPPORTED_SYNTAX,
-                is_symbolic_equivalent=False,
-                parse_success_query=unsup_q is None,
-                parse_success_cand=unsup_c is None,
-                diff_repr=f"Unsupported ({reason})",
-                latency_ms=0.0,
-                error_detail=f"unsupported:{reason}",
-            )
-            self.stats.record(res)
-            return res
+        fast = self._fast_unsupported_result(query_formula, cand_formula)
+        if fast is not None:
+            self.stats.record(fast)
+            return fast
 
-        self._ensure_worker()
-        assert self._req_send is not None and self._resp_recv is not None
+        _, req_send, resp_recv = self._ensure_worker(slot=0)
         t0 = time.perf_counter()
 
         try:
-            self._req_send.send((query_formula, cand_formula))
-            if self._resp_recv.poll(self.timeout_seconds):
-                res = self._resp_recv.recv()
+            req_send.send((query_formula, cand_formula))
+            if resp_recv.poll(self.timeout_seconds):
+                res = resp_recv.recv()
             else:
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                self._cleanup_worker(terminate=True)
+                self._cleanup_worker(slot=0, terminate=True)
                 res = VerificationResult(
                     status=VerificationStatus.TIMEOUT,
                     is_symbolic_equivalent=False,
@@ -552,7 +747,7 @@ class TimeoutSymbolicVerifier:
                 )
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
-            self._cleanup_worker(terminate=True)
+            self._cleanup_worker(slot=0, terminate=True)
             res = VerificationResult(
                 status=VerificationStatus.SIMPLIFY_ERROR,
                 is_symbolic_equivalent=False,
@@ -565,6 +760,92 @@ class TimeoutSymbolicVerifier:
 
         self.stats.record(res)
         return res
+
+    def verify_pairs_batch(self, pairs: Sequence[Tuple[str, str]]) -> List[VerificationResult]:
+        """Verifies a batch of `(query, cand)` pairs in parallel across `num_workers` workers."""
+        pair_list = list(pairs)
+        results: List[Optional[VerificationResult]] = [None] * len(pair_list)
+        pending_indices: List[int] = []
+
+        for idx, (q_str, c_str) in enumerate(pair_list):
+            fast = self._fast_unsupported_result(q_str, c_str)
+            if fast is not None:
+                self.stats.record(fast)
+                results[idx] = fast
+            else:
+                pending_indices.append(idx)
+
+        if not pending_indices:
+            return [r for r in results if r is not None]
+
+        if self.num_workers == 1 or len(pending_indices) == 1:
+            for idx in pending_indices:
+                q_str, c_str = pair_list[idx]
+                results[idx] = self.verify_pair(q_str, c_str)
+            return [r for r in results if r is not None]
+
+        # Pre-start only as many workers as needed for this batch
+        active_slots = min(self.num_workers, len(pending_indices))
+        for slot in range(active_slots):
+            self._ensure_worker(slot=slot)
+
+        for start in range(0, len(pending_indices), active_slots):
+            chunk = pending_indices[start : start + active_slots]
+            in_flight: List[Tuple[int, int, Connection, float]] = []
+
+            for slot, pair_idx in enumerate(chunk):
+                _, req_send, resp_recv = self._ensure_worker(slot=slot)
+                t0 = time.perf_counter()
+                try:
+                    req_send.send(pair_list[pair_idx])
+                    in_flight.append((slot, pair_idx, resp_recv, t0))
+                except Exception as exc:
+                    self._cleanup_worker(slot=slot, terminate=True)
+                    res = VerificationResult(
+                        status=VerificationStatus.SIMPLIFY_ERROR,
+                        is_symbolic_equivalent=False,
+                        parse_success_query=False,
+                        parse_success_cand=False,
+                        diff_repr=f"Worker Error: {exc}",
+                        latency_ms=0.0,
+                        error_detail=f"worker_error:{type(exc).__name__}:{exc}",
+                    )
+                    self.stats.record(res)
+                    results[pair_idx] = res
+
+            for slot, pair_idx, resp_recv, t0 in in_flight:
+                remaining = max(0.0, self.timeout_seconds - (time.perf_counter() - t0))
+                try:
+                    if resp_recv.poll(remaining):
+                        res = resp_recv.recv()
+                    else:
+                        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                        self._cleanup_worker(slot=slot, terminate=True)
+                        res = VerificationResult(
+                            status=VerificationStatus.TIMEOUT,
+                            is_symbolic_equivalent=False,
+                            parse_success_query=False,
+                            parse_success_cand=False,
+                            diff_repr=f"Timeout after {self.timeout_seconds:.2f}s",
+                            latency_ms=elapsed_ms,
+                            error_detail=f"timeout:>{self.timeout_seconds:.2f}s",
+                        )
+                except Exception as exc:
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    self._cleanup_worker(slot=slot, terminate=True)
+                    res = VerificationResult(
+                        status=VerificationStatus.SIMPLIFY_ERROR,
+                        is_symbolic_equivalent=False,
+                        parse_success_query=False,
+                        parse_success_cand=False,
+                        diff_repr=f"Worker Error: {exc}",
+                        latency_ms=elapsed_ms,
+                        error_detail=f"worker_error:{type(exc).__name__}:{exc}",
+                    )
+                self.stats.record(res)
+                results[pair_idx] = res
+
+        return [r for r in results if r is not None]
 
     def check_single_parse(self, raw_str: str) -> Tuple[bool, Optional[str], Optional[str]]:
         """Audits parse success on a single ARQMath LaTeX expression without pair diff."""
@@ -582,12 +863,14 @@ class TimeoutSymbolicVerifier:
         min_context_score: float = 0.0,
     ) -> List[Dict[str, Any]]:
         """Applies Stage 3 verification + bounded score boost to Stage 1+2 candidates."""
+        cand_list = list(candidates)
+        ver_results = self.verify_pairs_batch(
+            [(query_formula, str(item.get(formula_key, ""))) for item in cand_list]
+        )
         reranked: List[Dict[str, Any]] = []
-        for item in candidates:
+        for item, ver_res in zip(cand_list, ver_results):
             entry = dict(item)
             base_score = float(entry.get(score_key, 0.0))
-            cand_formula = str(entry.get(formula_key, ""))
-            ver_res = self.verify_pair(query_formula, cand_formula)
             final_score = apply_bounded_boost(
                 base_score=base_score,
                 is_symbolic_equivalent=ver_res.is_symbolic_equivalent,
@@ -605,8 +888,8 @@ class TimeoutSymbolicVerifier:
         return reranked
 
     def close(self) -> None:
-        """Gracefully shuts down the background SymPy worker process."""
-        self._cleanup_worker(terminate=False)
+        """Gracefully shuts down all background SymPy worker processes."""
+        self._cleanup_worker(slot=None, terminate=False)
 
     def __enter__(self) -> "TimeoutSymbolicVerifier":
         return self

@@ -9,7 +9,7 @@ Integrates:
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from src.retrieval.structural_gate import evaluate_structural_gate
+from src.retrieval.structural_gate import compute_ast_overlap, evaluate_structural_gate
 
 
 @dataclass
@@ -30,31 +30,42 @@ class HybridMathIRPipeline:
         self,
         lambda_penalty: float = 0.5,
         cas_boost: float = 0.25,
+        trig_penalty: float = 0.85,
         use_stage2: bool = True,
         use_stage3: bool = True,
+        compute_ast: bool = True,
     ):
         self.lambda_penalty = lambda_penalty
         self.cas_boost = cas_boost
+        self.trig_penalty = trig_penalty
         self.use_stage2 = use_stage2
         self.use_stage3 = use_stage3
+        self.compute_ast = compute_ast
 
-    def score_candidate(self, query: str, item: CandidateItem) -> CandidateItem:
+    def score_stage12(self, query: str, item: CandidateItem) -> CandidateItem:
+        """Apply Stage 2 structural gate without Stage 3 boost so callers can sort before CAS."""
         score = item.neural_score
-
         if self.use_stage2:
+            ast_ov = item.ast_overlap
+            if ast_ov is None and self.compute_ast:
+                ast_ov = compute_ast_overlap(query, item.text)
+                item.ast_overlap = ast_ov
             gate = evaluate_structural_gate(
                 query=query,
                 candidate=item.text,
                 lambda_penalty=self.lambda_penalty,
-                ast_overlap=item.ast_overlap,
+                ast_overlap=ast_ov,
+                trig_penalty=self.trig_penalty,
             )
             score *= gate.penalty_factor
             item.gate_reasons = gate.reasons
-
-        if self.use_stage3 and item.cas_equivalent is True:
-            score = min(1.0, score + self.cas_boost)
-
         item.final_score = score
+        return item
+
+    def score_candidate(self, query: str, item: CandidateItem) -> CandidateItem:
+        self.score_stage12(query, item)
+        if self.use_stage3 and item.cas_equivalent is True:
+            item.final_score = min(1.0, item.final_score + self.cas_boost)
         return item
 
     def rerank(

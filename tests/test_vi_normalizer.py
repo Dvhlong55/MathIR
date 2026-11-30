@@ -9,14 +9,14 @@ from transformers import AutoTokenizer, AutoModel
 # Đảm bảo import được gói src khi chạy từ thư mục gốc MathIR
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src.preprocessing.vi_normalizer import normalize_vi_to_en, LATEX_PATTERN
+from src.preprocessing.vi_normalizer import normalize_vi_to_en, extract_formulas
 from src.retrieval.stage1_pipeline import MathBERTEmbedder
 
 
 def verify_latex_integrity(original_query: str, normalized_query: str) -> bool:
     """Kiểm tra toàn bộ công thức LaTeX trong câu gốc và câu đã dịch trùng khớp 100%."""
-    orig_formulas = LATEX_PATTERN.findall(original_query)
-    norm_formulas = LATEX_PATTERN.findall(normalized_query)
+    orig_formulas = extract_formulas(original_query)
+    norm_formulas = extract_formulas(normalized_query)
     return orig_formulas == norm_formulas
 
 

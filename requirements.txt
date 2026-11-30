@@ -2,17 +2,25 @@
 numpy>=1.24.0
 scipy>=1.10.0
 sympy>=1.12
+lark>=1.1.9
 
 # Tree representation & distance
 zss>=1.2.0
 lxml>=4.9.0
 beautifulsoup4>=4.12.0
 
-# Vector embeddings & search
+# Vector embeddings, search & translation
+torch>=2.1.0
+transformers>=4.40.0
+faiss-cpu>=1.8.0
+deep-translator>=1.11.4
+ctranslate2>=4.0.0
+sentencepiece>=0.2.0
 gensim>=4.3.0
 scikit-learn>=1.3.0
 
-# Evaluation & benchmarking
+# Evaluation, benchmarking & testing
 pandas>=2.0.0
 matplotlib>=3.7.0
 tqdm>=4.65.0
+pytest>=8.0.0
