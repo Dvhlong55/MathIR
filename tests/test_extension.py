@@ -35,6 +35,10 @@ def test_extension_files():
         assert f'id="{dom_id}"' in html, f"Missing element id={dom_id} in popup.html"
 
     assert "/search" in html
+    assert "vendor/katex/katex.min.js" in html
+    assert "vendor/katex/katex.min.css" in html
+    assert os.path.isfile(os.path.join(EXT_DIR, "vendor", "katex", "katex.min.js"))
+    assert os.path.isfile(os.path.join(EXT_DIR, "vendor", "katex", "katex.min.css"))
     assert "fetch(endpoint" in js
 
 

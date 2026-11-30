@@ -3,112 +3,191 @@
 <head>
   <meta charset="UTF-8">
   <title>MathIR Search</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <style>
     * { box-sizing: border-box; }
     body {
-      width: 390px;
+      width: 420px;
       margin: 0;
-      padding: 12px;
-      font-family: system-ui, -apple-system, sans-serif;
+      padding: 14px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 13px;
-      background: #09090b;
-      color: #e4e4e7;
+      background: #0b0f17;
+      color: #e2e8f0;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 8px;
+      padding-bottom: 10px;
       margin-bottom: 10px;
-      border-bottom: 1px solid #27272a;
+      border-bottom: 1px solid #1e293b;
     }
-    h1 { font-size: 14px; margin: 0; color: #fff; }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      color: #fff;
+    }
+    h1 { font-size: 14px; margin: 0; color: #f8fafc; letter-spacing: -0.01em; }
     .tag {
-      font-size: 11px;
-      padding: 2px 6px;
-      border-radius: 4px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      color: #a1a1aa;
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #172554;
+      border: 1px solid #1d4ed8;
+      color: #93c5fd;
+      font-weight: 600;
     }
-    label { display: block; font-size: 11px; color: #a1a1aa; margin-bottom: 4px; }
+    label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
     input, textarea {
       width: 100%;
-      padding: 7px 9px;
-      border-radius: 6px;
-      border: 1px solid #27272a;
-      background: #18181b;
-      color: #f4f4f5;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #1e293b;
+      background: #111827;
+      color: #f8fafc;
       font-family: inherit;
       font-size: 12px;
       margin-bottom: 8px;
+      transition: border-color 0.15s;
     }
-    textarea { font-family: ui-monospace, monospace; resize: vertical; }
+    textarea { font-family: ui-monospace, Consolas, monospace; resize: vertical; line-height: 1.45; }
     input:focus, textarea:focus { outline: none; border-color: #3b82f6; }
-    button {
-      width: 100%;
-      padding: 8px;
+    .btn-row { display: flex; gap: 6px; }
+    button.primary {
+      flex: 1;
+      padding: 8px 12px;
       border: none;
-      border-radius: 6px;
-      background: #2563eb;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
       color: #fff;
       font-weight: 600;
+      font-size: 12.5px;
       cursor: pointer;
     }
-    button:disabled { opacity: 0.6; cursor: wait; }
-    #status { font-size: 11px; color: #a1a1aa; margin: 8px 0; min-height: 15px; }
+    button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+    #status { font-size: 11px; color: #94a3b8; margin: 8px 0 6px; min-height: 15px; }
     #status.error { color: #f87171; }
+    #status.ok { color: #38bdf8; }
     .norm {
       font-size: 11px;
-      color: #93c5fd;
-      background: #172554;
-      padding: 6px 8px;
-      border-radius: 5px;
+      color: #bae6fd;
+      background: #0c192c;
+      border: 1px solid #1e3a5f;
+      padding: 6px 9px;
+      border-radius: 7px;
       margin-bottom: 8px;
       word-break: break-word;
     }
-    #results { display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto; }
-    .card {
-      padding: 8px;
-      border-radius: 6px;
-      background: #18181b;
-      border: 1px solid #27272a;
+    #results {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 2px;
     }
+    .card {
+      padding: 10px;
+      border-radius: 9px;
+      background: #111827;
+      border: 1px solid #1e293b;
+    }
+    .card:hover { border-color: #334155; }
     .card-head {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       font-size: 11px;
-      color: #a1a1aa;
-      margin-bottom: 4px;
+      color: #94a3b8;
+      margin-bottom: 7px;
     }
-    .score { color: #4ade80; font-weight: 600; }
-    .latex {
+    .doc-id {
       font-family: ui-monospace, monospace;
-      font-size: 12px;
-      color: #f4f4f5;
-      white-space: pre-wrap;
-      word-break: break-word;
+      color: #cbd5e1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 185px;
     }
-    .reasons { font-size: 11px; color: #fbbf24; margin-top: 4px; }
+    .badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .badge {
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      background: #052e16;
+      color: #4ade80;
+      border: 1px solid #166534;
+    }
+    .badge.cas {
+      background: #172554;
+      color: #93c5fd;
+      border-color: #1d4ed8;
+    }
+    .math-box {
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #090d16;
+      border: 1px solid #1e293b;
+      color: #f8fafc;
+      overflow-x: auto;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .card-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 6px;
+      gap: 8px;
+    }
+    .reasons { font-size: 10.5px; color: #fbbf24; }
+    .copy-btn {
+      margin-left: auto;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #334155; color: #fff; }
   </style>
 </head>
 <body>
   <header>
-    <h1>MathIR Search</h1>
-    <span class="tag">Stage 1-3 Hybrid</span>
+    <div class="brand">
+      <div class="logo">&Sigma;</div>
+      <h1>MathIR Search</h1>
+    </div>
+    <span class="tag">3-Stage Hybrid</span>
   </header>
 
   <label for="apiUrl">API Endpoint</label>
   <input id="apiUrl" type="url" value="http://127.0.0.1:8080/search">
 
-  <label for="queryInput">Câu hỏi / Công thức (hỗ trợ bôi đen từ trang web hoặc dán từ PDF)</label>
+  <label for="queryInput">Câu hỏi / Công thức (bôi đen trên web rồi mở, hoặc dán từ PDF)</label>
   <textarea id="queryInput" rows="3" placeholder="Ví dụ: Tìm gtnn của $P = a + \frac{1}{a}$ với $a \ge 2$"></textarea>
 
-  <button id="searchBtn" type="button">Tìm kiếm</button>
+  <div class="btn-row">
+    <button id="searchBtn" class="primary" type="button">Tìm kiếm</button>
+  </div>
   <div id="status"></div>
   <div id="normalizedBox" class="norm" hidden></div>
   <div id="results"></div>
 
+  <script src="vendor/katex/katex.min.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
