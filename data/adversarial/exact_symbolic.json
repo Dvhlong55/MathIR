@@ -1,0 +1,18 @@
+[
+  {
+    "id": "exact_01",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "(a+b)^2",
+    "candidate": "a^2 + 2ab + b^2",
+    "note": "Algebraic expansion identity"
+  },
+  {
+    "id": "exact_02",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "(a+b)^2",
+    "candidate": "a^2 + b^2",
+    "note": "Classic cross-term fallacy"
+  }
+]

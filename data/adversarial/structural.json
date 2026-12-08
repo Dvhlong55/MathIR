@@ -1,0 +1,18 @@
+[
+  {
+    "id": "struct_01",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "\\frac{x}{y}",
+    "candidate": "\\frac{y}{x}",
+    "note": "Fraction inversion"
+  },
+  {
+    "id": "struct_02",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "\\frac{x+1}{y}",
+    "candidate": "\\frac{1+x}{y}",
+    "note": "Commutative numerator"
+  }
+]

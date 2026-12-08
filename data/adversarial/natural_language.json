@@ -1,0 +1,18 @@
+[
+  {
+    "id": "nl_01",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Cho $a \\ge 2$. Tìm giá trị nhỏ nhất của $P = a + \\frac{1}{a}$.",
+    "candidate": "Given $a \\ge 2$. Find the minimum value of $P = a + \\frac{1}{a}$.",
+    "note": "Vietnamese-English same math intent"
+  },
+  {
+    "id": "nl_02",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Cho $a \\ge 2$. Tìm giá trị nhỏ nhất của $P = a + \\frac{1}{a}$.",
+    "candidate": "Given $a < 0$. Find the maximum value of $P = a + \\frac{1}{a}$.",
+    "note": "Opposite domain and optimization direction"
+  }
+]
