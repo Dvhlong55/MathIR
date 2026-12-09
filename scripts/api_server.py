@@ -55,9 +55,11 @@ class MathIRSearchEngine:
         data_dir: str,
         whitening_dim: int = 0,
         num_sympy_workers: int = 4,
+        corpus_file: str = "corpus_formulas.jsonl",
+        vecs_file: str = "corpus_vecs.npy",
     ):
-        corpus_path = os.path.join(data_dir, "corpus_formulas.jsonl")
-        vecs_cache = os.path.join(data_dir, "corpus_vecs.npy")
+        corpus_path = os.path.join(data_dir, corpus_file)
+        vecs_cache = os.path.join(data_dir, vecs_file)
 
         self.corpus = load_jsonl(corpus_path)
         self.embedder = MathBERTEmbedder()
@@ -268,15 +270,19 @@ def main():
     parser = argparse.ArgumentParser(description="MathIR Hybrid Search API Server")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--data_dir", type=str, default=os.path.join(PROJECT_ROOT, "data", "processed"))
+    parser.add_argument("--corpus_file", type=str, default="corpus_formulas.jsonl", help="Corpus JSONL filename inside data_dir (e.g. pdf_formulas.jsonl).")
+    parser.add_argument("--vecs_file", type=str, default="corpus_vecs.npy", help="Cached embeddings .npy filename inside data_dir.")
     parser.add_argument("--whitening_dim", type=int, default=0, help="Optional BERT-Whitening dim (e.g. 256).")
     parser.add_argument("--workers", type=int, default=4, help="Parallel SymPy worker count.")
     args = parser.parse_args()
 
-    print(f"Initializing MathIRSearchEngine from {args.data_dir}...")
+    print(f"Initializing MathIRSearchEngine from {args.data_dir} ({args.corpus_file})...")
     ENGINE = MathIRSearchEngine(
         args.data_dir,
         whitening_dim=args.whitening_dim,
         num_sympy_workers=args.workers,
+        corpus_file=args.corpus_file,
+        vecs_file=args.vecs_file,
     )
     print(f"MathIR API Server listening on http://127.0.0.1:{args.port}")
     try:

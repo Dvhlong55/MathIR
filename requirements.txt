@@ -24,3 +24,8 @@ pandas>=2.0.0
 matplotlib>=3.7.0
 tqdm>=4.65.0
 pytest>=8.0.0
+
+# PDF textbook & exam extraction (Week 8)
+pymupdf>=1.24.0
+pdfplumber>=0.11.0
+pypdf>=4.0.0
