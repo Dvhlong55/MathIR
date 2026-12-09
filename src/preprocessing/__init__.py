@@ -11,6 +11,16 @@ from .formula_sampler import (
     FormulaSampler,
     tag_formula_features,
 )
+from .pdf_extractor import (
+    PDFQualitySummary,
+    PageQualityReport,
+    assess_page_quality,
+    assess_pdf_quality,
+    detect_pdf_backend,
+    extract_pdf_records,
+    normalize_pdf_math_text,
+    split_page_into_chunks,
+)
 from .vi_normalizer import (
     normalize_vi_to_en,
     mask_formulas,
@@ -40,4 +50,12 @@ __all__ = [
     "disambiguate_vi_math",
     "canonicalize_en_math",
     "LATEX_PATTERN",
+    "PDFQualitySummary",
+    "PageQualityReport",
+    "assess_page_quality",
+    "assess_pdf_quality",
+    "detect_pdf_backend",
+    "extract_pdf_records",
+    "normalize_pdf_math_text",
+    "split_page_into_chunks",
 ]
