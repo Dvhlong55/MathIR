@@ -14,5 +14,149 @@
     "query": "\\frac{x+1}{y}",
     "candidate": "\\frac{1+x}{y}",
     "note": "Commutative numerator"
+  },
+  {
+    "id": "struct_03",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "\\frac{a+b}{c}",
+    "candidate": "\\frac{c}{a+b}",
+    "note": "Fraction inversion with composite numerator"
+  },
+  {
+    "id": "struct_04",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "\\frac{a}{b+c}",
+    "candidate": "\\frac{a}{c+b}",
+    "note": "Commutative denominator"
+  },
+  {
+    "id": "struct_05",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "\\frac{x^2+1}{x-1}",
+    "candidate": "\\frac{x-1}{x^2+1}",
+    "note": "Rational function reciprocal inversion"
+  },
+  {
+    "id": "struct_06",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "\\frac{a \\cdot b}{x+y}",
+    "candidate": "\\frac{b \\cdot a}{y+x}",
+    "note": "Commutative product in numerator and sum in denominator"
+  },
+  {
+    "id": "struct_07",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "x > 0",
+    "candidate": "x < 0",
+    "note": "Strict inequality polarity flip (> vs <)"
+  },
+  {
+    "id": "struct_08",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "x + y > 0",
+    "candidate": "y + x > 0",
+    "note": "Commutative LHS under strict inequality"
+  },
+  {
+    "id": "struct_09",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "a \\ge 2",
+    "candidate": "a \\le 2",
+    "note": "Non-strict inequality polarity flip (\\ge vs \\le)"
+  },
+  {
+    "id": "struct_10",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "a^2 + b^2 \\ge 2ab",
+    "candidate": "b^2 + a^2 \\ge 2ba",
+    "note": "Commutative terms in AM-GM inequality"
+  },
+  {
+    "id": "struct_11",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "2x - 1 \\leq 5",
+    "candidate": "2x - 1 \\geq 5",
+    "note": "Linear inequality direction reversal (\\leq vs \\geq)"
+  },
+  {
+    "id": "struct_12",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "x + 2y \\leq 10",
+    "candidate": "2y + x \\leq 10",
+    "note": "Commutative linear inequality LHS"
+  },
+  {
+    "id": "struct_13",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "\\sin(x)",
+    "candidate": "\\cos(x)",
+    "note": "Orthogonal trigonometric basis functions (\\sin vs \\cos)"
+  },
+  {
+    "id": "struct_14",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "\\sin^2(x) + \\cos^2(x)",
+    "candidate": "\\cos^2(x) + \\sin^2(x)",
+    "note": "Commutative Pythagorean trigonometric sum"
+  },
+  {
+    "id": "struct_15",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "\\tan(x)",
+    "candidate": "\\cot(x)",
+    "note": "Reciprocal trigonometric functions (\\tan vs \\cot)"
+  },
+  {
+    "id": "struct_16",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "\\sin(a + b)",
+    "candidate": "\\sin(b + a)",
+    "note": "Commutative argument inside trigonometric function"
+  },
+  {
+    "id": "struct_17",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "e^{x}",
+    "candidate": "e^{-x}",
+    "note": "Exponential sign reversal"
+  },
+  {
+    "id": "struct_18",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "e^{x + y}",
+    "candidate": "e^{y + x}",
+    "note": "Commutative sum in exponent"
+  },
+  {
+    "id": "struct_19",
+    "group": "structural",
+    "label": "hard_negative",
+    "query": "x^{y}",
+    "candidate": "y^{x}",
+    "note": "Base-exponent structural swap (non-commutative power)"
+  },
+  {
+    "id": "struct_20",
+    "group": "structural",
+    "label": "hard_positive",
+    "query": "e^{x} \\cdot e^{y}",
+    "candidate": "e^{x + y}",
+    "note": "Exponential product-to-sum equivalence"
   }
 ]
