@@ -14,5 +14,149 @@
     "query": "Cho $a \\ge 2$. Tìm giá trị nhỏ nhất của $P = a + \\frac{1}{a}$.",
     "candidate": "Given $a < 0$. Find the maximum value of $P = a + \\frac{1}{a}$.",
     "note": "Opposite domain and optimization direction"
+  },
+  {
+    "id": "nl_03",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Mọi người ơi giúp mình tìm gtnn của $f(x) = x^2 + \\frac{4}{x}$ với $x > 0$.",
+    "candidate": "Find the minimum value of $f(x) = x^2 + \\frac{4}{x}$ for $x > 0$.",
+    "note": "Chatty Vietnamese prefix + shorthand gtnn aligned with English"
+  },
+  {
+    "id": "nl_04",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Cho $x > 0$. Tìm giá trị nhỏ nhất của $f(x) = x + \\frac{9}{x}$.",
+    "candidate": "Given $x < 0$. Find the maximum value of $f(x) = x + \\frac{9}{x}$.",
+    "note": "Inequality polarity flip (x > 0 vs x < 0) and min vs max"
+  },
+  {
+    "id": "nl_05",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm gtln của hàm số $f(x) = x^3 - 3x + 1$ trên đoạn $[0, 2]$.",
+    "candidate": "Find the maximum value of the function $f(x) = x^3 - 3x + 1$ on the interval $[0, 2]$.",
+    "note": "Shorthand gtln and closed-interval disambiguation (trên đoạn)"
+  },
+  {
+    "id": "nl_06",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Rút gọn biểu thức $A = \\frac{x + 1}{x - 2}$ với $x \\ne 2$.",
+    "candidate": "Simplify the expression $A = \\frac{x - 2}{x + 1}$ with $x \\ne -1$.",
+    "note": "Fraction numerator-denominator inversion inside Vietnamese-English prompt"
+  },
+  {
+    "id": "nl_07",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm txđ của hàm số $y = \\sqrt{x - 3} + \\frac{1}{x - 5}$.",
+    "candidate": "Find the domain of the function $y = \\sqrt{x - 3} + \\frac{1}{x - 5}$.",
+    "note": "Shorthand txđ normalized to academic English domain"
+  },
+  {
+    "id": "nl_08",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Chứng minh rằng $(a + b)^2 \\ge 4ab$ với mọi $a, b \\in \\mathbb{R}$.",
+    "candidate": "Prove that $a^2 + b^2 \\ge 4ab$ for all $a, b \\in \\mathbb{R}$.",
+    "note": "False binomial expansion (a+b)^2 vs a^2+b^2 inside Vietnamese-English proof"
+  },
+  {
+    "id": "nl_09",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm tham số $m$ để pt $x^2 - 2mx + m + 2 = 0$ có nghiệm kép.",
+    "candidate": "Find the parameter $m$ such that the equation $x^2 - 2mx + m + 2 = 0$ has a double root.",
+    "note": "Shorthand pt and disambiguation of nghiệm kép -> double root"
+  },
+  {
+    "id": "nl_10",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Giải phương trình lượng giác $\\sin(2x) = \\frac{1}{2}$.",
+    "candidate": "Solve the trigonometric equation $\\cos(2x) = \\frac{1}{2}$.",
+    "note": "Orthogonal trigonometric function mismatch (sin vs cos)"
+  },
+  {
+    "id": "nl_11",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm tcđ và tcn của đồ thị hàm số $y = \\frac{2x + 1}{x - 1}$.",
+    "candidate": "Find the vertical asymptote and horizontal asymptote of the graph of the function $y = \\frac{2x + 1}{x - 1}$.",
+    "note": "Shorthand tcđ/tcn expanded and aligned with English asymptote terms"
+  },
+  {
+    "id": "nl_12",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Giải bất phương trình $\\log_2(3x - 2) > \\log_2(x + 2)$.",
+    "candidate": "Solve the inequality $\\log_2(3x - 2) < \\log_2(x + 2)$.",
+    "note": "Logarithmic inequality polarity reversal (> vs <)"
+  },
+  {
+    "id": "nl_13",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm điểm cực đại và điểm cực tiểu của hàm số $y = x^3 - 3x + 2$.",
+    "candidate": "Find the local maximum point and local minimum point of the function $y = x^3 - 3x + 2$.",
+    "note": "Disambiguation of điểm cực đại/tiểu to local maximum/minimum point"
+  },
+  {
+    "id": "nl_14",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Tìm tham số $m$ để phương trình $x^2 - 2mx + m^2 - 1 = 0$ có hai nghiệm phân biệt.",
+    "candidate": "Find the parameter $m$ such that the equation $x^2 - 2mx + m^2 + 1 = 0$ has no real roots.",
+    "note": "Opposite constant sign (-1 vs +1) and opposite root existence"
+  },
+  {
+    "id": "nl_15",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Giải phương trình $x^2 - 5x + 6 = 0$.",
+    "candidate": "Solve the equation $(x - 2)(x - 3) = 0$.",
+    "note": "Cross-lingual intent plus algebraic factorization equivalence"
+  },
+  {
+    "id": "nl_16",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Tính tích phân $I = \\int_0^1 x e^x dx$.",
+    "candidate": "Evaluate the integral $I = \\int_0^1 x e^{-x} dx$.",
+    "note": "Exponent sign reversal inside Vietnamese-English integral query"
+  },
+  {
+    "id": "nl_17",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tính tích phân $I = \\int_{0}^{\\pi/2} \\frac{\\sin x}{\\sin x + \\cos x} dx$.",
+    "candidate": "Evaluate the integral $I = \\int_{0}^{\\pi/2} \\frac{\\sin x}{\\sin x + \\cos x} dx$.",
+    "note": "Vietnamese calculus verb canonicalized (Tính tích phân -> Evaluate the integral)"
+  },
+  {
+    "id": "nl_18",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Tìm tiệm cận đứng của đồ thị hàm số $y = \\frac{2x + 1}{x - 1}$.",
+    "candidate": "Find the horizontal asymptote of the graph of the function $y = \\frac{x - 1}{2x + 1}$.",
+    "note": "Vertical vs horizontal asymptote confusion with fraction inversion"
+  },
+  {
+    "id": "nl_19",
+    "group": "natural_language",
+    "label": "hard_positive",
+    "query": "Tìm tất cả các giá trị riêng của ma trận $A = \\begin{pmatrix} 1 & 2 \\\\ 0 & 3 \\end{pmatrix}$.",
+    "candidate": "Find all eigenvalues of the matrix $A = \\begin{pmatrix} 1 & 2 \\\\ 0 & 3 \\end{pmatrix}$.",
+    "note": "Linear algebra term disambiguation with matrix LaTeX environment preserved"
+  },
+  {
+    "id": "nl_20",
+    "group": "natural_language",
+    "label": "hard_negative",
+    "query": "Xét khoảng đồng biến của hàm số $y = x^2 - 4x + 3$.",
+    "candidate": "Find the decreasing interval of the function $y = -x^2 + 4x - 3$.",
+    "note": "Opposite monotonicity (increasing vs decreasing) and negated quadratic"
   }
 ]

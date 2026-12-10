@@ -311,7 +311,7 @@ def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tu
     plain = re.sub(r"\bcos\^2\b", "cos(x)**2", plain)
     plain = re.sub(r"\bsin\^2\b", "sin(x)**2", plain)
     # Handle top-level relational operators in plain fallback (e.g., x >= 0, x < 0, a = b)
-    rel_match = re.match(r"^(.*?)\s*(>=|<=|!=|==|>|<)\s*(.*)$", plain)
+    rel_match = re.match(r"^(.*?)\s*(>=|<=|!=|==|>|<|=)\s*(.*)$", plain)
     if rel_match:
         lhs_s, op_s, rhs_s = rel_match.groups()
         try:
@@ -323,6 +323,7 @@ def _parse_latex_with_fallback(cand: str, preferred_backend: str = "lark") -> Tu
                 ">=": sp.GreaterThan,
                 "<=": sp.LessThan,
                 "==": sp.Eq,
+                "=": sp.Eq,
                 "!=": sp.Ne,
             }[op_s]
             return rel_cls(lhs_e, rhs_e), None
