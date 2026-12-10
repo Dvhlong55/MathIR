@@ -1,0 +1,317 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Core Geometry and Encoding (pdfLaTeX & Vietnamese Names Support) ---
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese,english]{babel}
+\usepackage[T5,T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[top=2cm, bottom=2.2cm, left=1.9cm, right=1.9cm]{geometry}
+
+% --- Math, Tables, Lists, Code Styling ---
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hyphens]{url}
+\usepackage{hyperref}
+
+\hypersetup{
+	colorlinks=true,
+	linkcolor=black,
+	citecolor=black,
+	urlcolor=black
+}
+
+\captionsetup{justification=raggedright,singlelinecheck=true}
+\urlstyle{same}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2.5em}
+\setlist[itemize]{leftmargin=1.5em, itemsep=2pt, topsep=2pt}
+\setlist[enumerate]{leftmargin=1.5em, itemsep=2pt, topsep=2pt}
+
+% --- Monokai Palette (Used Exclusively for Code / JSON Snippets) ---
+\definecolor{monokaiBg}{HTML}{272822}
+\definecolor{monokaiFg}{HTML}{F8F8F2}
+\definecolor{monokaiComment}{HTML}{75715E}
+\definecolor{monokaiPink}{HTML}{F92672}
+\definecolor{monokaiCyan}{HTML}{66D9EF}
+\definecolor{monokaiGreen}{HTML}{A6E22E}
+\definecolor{monokaiYellow}{HTML}{E6DB74}
+
+\lstdefinestyle{monokaiJson}{
+	backgroundcolor=\color{monokaiBg},
+	basicstyle=\ttfamily\footnotesize\color{monokaiFg},
+	commentstyle=\itshape\color{monokaiComment},
+	keywordstyle=\bfseries\color{monokaiPink},
+	stringstyle=\color{monokaiYellow},
+	numberstyle=\tiny\color{monokaiComment},
+	numbers=left,
+	numbersep=8pt,
+	stepnumber=1,
+	breaklines=true,
+	showstringspaces=false,
+	tabsize=2,
+	frame=single,
+	rulecolor=\color{black},
+	framerule=0.6pt,
+	xleftmargin=1.8em,
+	framexleftmargin=1.5em,
+	aboveskip=6pt,
+	belowskip=6pt,
+	captionpos=b,
+	morestring=[b]",
+	morekeywords={hard_positive,hard_negative,exact}
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ==================== HEADER (FROM README.md) ====================
+\begin{center}
+	{\fontsize{10}{12}\selectfont \textbf{VIETNAM NATIONAL UNIVERSITY HO CHI MINH CITY (VNU-HCM)}} \\
+	{\fontsize{10}{12}\selectfont \textbf{UNIVERSITY OF SCIENCE (HCMUS)}} \\
+	{\fontsize{9.5}{11.5}\selectfont FACULTY OF INFORMATION TECHNOLOGY -- ADVANCED PROGRAM IN COMPUTER SCIENCE (APCS)} \\[0.5em]
+	\rule{\textwidth}{1.0pt}\\[0.5em]
+	{\Large \textbf{WEEK 11 EVALUATION REPORT: EXACT \& SYMBOLIC ADVERSARIAL BENCHMARK}} \\[0.25em]
+	{\normalsize \textit{Contrastive Algebraic Equivalence Testing and Failure Analysis on the Hybrid MathIR Pipeline}} \\[0.4em]
+	\rule{\textwidth}{0.6pt}
+\end{center}
+
+\vspace{0.3em}
+\noindent
+\begin{tabularx}{\textwidth}{@{}L{2.7cm}L{5.8cm} L{2.4cm}Y@{}}
+	\textbf{Course:} & SC203 -- Scientific Method & \textbf{Student ID:} & \texttt{25125006} \\
+	\textbf{Student Name:} & \foreignlanguage{vietnamese}{Nguyễn Nguyễn Gia Bảo} & \textbf{Branch:} & \nolinkurl{feat/hybrid/exact-symbolic-eval} \\
+	\textbf{Team (Group 2):} & \foreignlanguage{vietnamese}{Đỗ Viết Hoàng Long} (Leader), \foreignlanguage{vietnamese}{Trần Đức Toàn}, \foreignlanguage{vietnamese}{Phạm Trung Duy} & \textbf{Base Branch:} & \nolinkurl{feat/hybrid-integration} (\texttt{5d0fc10}) \\
+	\textbf{Lecturer:} & Assoc.\ Prof.\ Dr.\ \foreignlanguage{vietnamese}{Trần Minh Triết} & \textbf{TA / Supervisor:} & \foreignlanguage{vietnamese}{Viết Thám} \\
+	\textbf{Repository:} & \multicolumn{3}{@{}l}{\url{https://github.com/Dvhlong55/MathIR}} \\
+\end{tabularx}
+\vspace{0.2em}
+\rule{\textwidth}{0.6pt}
+
+% ==================== ABSTRACT ====================
+\begin{abstract}
+\noindent Following the Week 11 quantitative evaluation directive (\nolinkurl{tasks/week11_adversarial_eval.md}), this report documents the construction and execution of a 20-pair contrastive adversarial benchmark (\nolinkurl{data/adversarial/exact_symbolic.json}) for the \textbf{Exact / Symbolic Equivalence} subgroup on branch \nolinkurl{feat/hybrid/exact-symbolic-eval} (branched from \nolinkurl{feat/hybrid-integration} without modifying application source code or pushing to \texttt{main}). Each of the 10 query-anchored triplets pairs an algebraically equivalent reformulation (\texttt{hard\_positive}) against a minimal, plausible mathematical fallacy (\texttt{hard\_negative}), grounded in NLP behavioral testing (CheckList), dense-retrieval hard-negative theory (DPR), embedding anisotropy (Ethayarajh, MathBERT), and cognitive algebra error theory (Matz's linearity overgeneralization). Running the official evaluator (\nolinkurl{scripts/eval_adversarial.py}) before and after expanding the suite from $n=2$ to $n=20$ shows that the Three-Stage Hybrid MathIR system improves binary classification accuracy ($\tau = 0.80$) from \textbf{25.0\%} to \textbf{65.0\%} ($+40.0$ percentage points), raises Hard Positive recall from \textbf{0.0\%} to \textbf{80.0\%}, and elevates pairwise ranking \texttt{P@1} from \textbf{20.0\%} to \textbf{90.0\%} (Wilcoxon signed-rank $W = 0.0$, $p = 0.0039$). Crucially, the benchmark also pinpoints three structural bottlenecks explaining why 7 of 20 pairs still fail binary thresholding: (1) Stage 3 awards a $+0.25$ bonus for $\Delta = 0$ but applies zero damping when SymPy proves \texttt{NOT\_EQUIV} on linearity fallacies, (2) severe token deletion in rational simplification drops baseline cosine below the $+0.25$ boost reach, and (3) SymPy's default complex-domain assumptions reject real-positive logarithmic identities.
+\end{abstract}
+
+% ==================== SECTION 1: SCOPE & SETUP ====================
+\section{Introduction, Branch Setup, and Experimental Scope}
+
+In Week 11 (\nolinkurl{tasks/week11_adversarial_eval.md}), Group 2 pivoted from external web deployment to quantitative adversarial evaluation across three query groups: (1) \textbf{Structural} (\foreignlanguage{vietnamese}{Trần Đức Toàn}, \texttt{25125091}), (2) \textbf{Natural Language} (\foreignlanguage{vietnamese}{Phạm Trung Duy}, \texttt{25125010}), and (3) \textbf{Exact / Symbolic Equivalence} (\foreignlanguage{vietnamese}{Nguyễn Nguyễn Gia Bảo}, \texttt{25125006}), aggregated under Leader \foreignlanguage{vietnamese}{Đỗ Viết Hoàng Long} (\texttt{25125024}). This task directly operationalizes Project Hypothesis \textbf{$H_1$ (Semantic Canonicalization \& Variable Renaming Invariance)} from \texttt{README.md}: mathematical expressions that are algebraically equivalent or differ only in variable identifiers suffer near-zero recall under 1D token matching, yet gain high precision when verified symbolically.
+
+To isolate the evaluation cleanly, a dedicated branch \nolinkurl{feat/hybrid/exact-symbolic-eval} was created from \nolinkurl{feat/hybrid-integration} (\texttt{5d0fc10}). All application source files under \texttt{src/} and \nolinkurl{scripts/eval_adversarial.py} were kept \textbf{strictly unmodified} so that Before/After comparisons measure the authentic behavior of the integrated three-stage system:
+\begin{itemize}
+	\item \textbf{Baseline Model:} Mean-pooled, L2-normalized \texttt{tbs17/MathBERT} cosine similarity (\texttt{max\_length=512}), classified with the benchmark threshold $\tau = 0.80$ in \nolinkurl{scripts/eval_adversarial.py}.
+	\item \textbf{Full Hybrid Model (\texttt{Hybrid\allowbreak MathIR\allowbreak Pipeline}):} Cascades Stage 1 normalization (\texttt{normalize\_\allowbreak vi\_\allowbreak to\_\allowbreak en}), Stage 2 \texttt{evaluate\_\allowbreak structural\_\allowbreak gate} ($\lambda = 0.5$, $\text{trig\_penalty} = 0.85$, Tangent-S AST overlap), and Stage 3 \texttt{Timeout\allowbreak Symbolic\allowbreak Verifier} (0.5\,s timeout, complex numerical probe + SymPy \texttt{simplify}/\texttt{trigsimp} + canonical $\alpha$-renaming, bounded additive boost $+0.25$ capped at $1.0$).
+\end{itemize}
+
+% ==================== SECTION 2: THEORETICAL INTUITION & CITATIONS ====================
+\section{Theoretical Intuition and Research Evidence for Test Selection}
+
+Rather than picking arbitrary formulas, the 20 test pairs in \nolinkurl{data/adversarial/exact_symbolic.json} were engineered as \textbf{10 query-anchored contrastive triplets} $(Q_k, C_k^{+}, C_k^{-})$, where $C_k^{+}$ is an algebraically valid transformation (\texttt{hard\_positive}) and $C_k^{-}$ is a minimally perturbed mathematical fallacy (\texttt{hard\_negative}). This design is anchored in four established bodies of peer-reviewed literature:
+
+\subsection{1. Contrastive Behavioral Testing: Invariance vs.\ Minimal Perturbations}
+Ribeiro et al.\ (ACL 2020, \textit{CheckList})~\cite{ribeiro2020} demonstrated that aggregate accuracy on standard held-out splits hides catastrophic shortcut failures, proposing two complementary black-box probes: \textbf{Invariance Tests (INV)}---transformations that preserve true meaning and must preserve high relevance---and \textbf{Minimum Functionality / Directional Tests (MFT/DIR)}---minimal perturbations that flip truth conditions. Every triplet $(Q_k, C_k^{+}, C_k^{-})$ in our suite pairs an algebraic \emph{invariance} transformation ($C_k^{+}$) with a minimal 1--2 token \emph{meaning-breaking} edit ($C_k^{-}$), ensuring that a retriever cannot score well by matching topic or variable names alone.
+
+\subsection{2. High-Lexical-Overlap Hard Negatives and Bi-Encoder Anisotropy}
+Karpukhin et al.\ (EMNLP 2020, \textit{DPR})~\cite{karpukhin2020} proved that random negatives are trivial for dual-encoder BERT models, whereas \textbf{hard negatives} sharing high lexical overlap with the query expose whether the encoder truly captures semantics rather than surface token statistics. In mathematics, this problem is amplified by two properties of \texttt{tbs17/MathBERT} (Shen et al., 2021~\cite{shen2021}): (i) 1D WordPiece tokenization splits formulas into flat subword sequences without explicit Operator Tree attention (unlike tree-aware encoders or Tangent-CFT~\cite{mansouri2019,zanibbi2024}), and (ii) BERT-family representation spaces exhibit strong \textbf{anisotropy} (Ethayarajh, EMNLP 2019~\cite{ethayarajh2019}), compressing unrelated vectors into a narrow cone with inflated baseline cosine similarity. Consequently, a fallacy like $(a+b)^2 \to a^2+b^2$ shares nearly the exact token multiset with $(a+b)^2$, whereas a genuine simplification like $\frac{x^2-1}{x-1} \to x+1$ alters token count and deletes operators (\texttt{\textbackslash frac}, powers, subtraction), predicting systematic \textbf{score inversion} where $s_{\text{MathBERT}}(Q_k, C_k^{-}) > s_{\text{MathBERT}}(Q_k, C_k^{+})$.
+
+\subsection{3. Cognitive Science of Algebraic Misconceptions (``Mal-Rules'')}
+To ensure our hard negatives reflect realistic search distractions rather than artificial noise, we grounded $C_k^{-}$ in Marilyn Matz's seminal cognitive theory of algebra errors (1982)~\cite{matz1982} and Brown \& Burton's diagnostic \textit{BUGGY} framework (Cognitive Science 1978)~\cite{brown1978}. Matz showed that human algebra mistakes are not random typos, but systematic \textbf{``linearity overgeneralizations''} (falsely distributing non-linear operators across addition) and procedural \textbf{``mal-rules''} that frequently appear in student queries and Math Stack Exchange misconceptions:
+\begin{itemize}
+	\item \textbf{Exponent/Power Linearity (``Freshman's Dream''):} $(a+b)^2 \to a^2+b^2$ (\texttt{exact\_02}) and $a^{m+n} \to a^m+a^n$ (\texttt{exact\_14}).
+	\item \textbf{Rational Linearity \& Cancellation Mal-Rules:} $\frac{1}{a}+\frac{1}{b} \to \frac{1}{a+b}$ (\texttt{exact\_06}) and $\frac{x^2-1}{x-1} \to x-1$ (\texttt{exact\_08}).
+	\item \textbf{Transcendental Linearity:} $\sin(2x) \to 2\sin(x)$ (\texttt{exact\_10}) and $\ln(a \cdot b) \to \ln(a+b)$ (\texttt{exact\_20}).
+	\item \textbf{Sign/Offset Procedural Slips:} $(a-b)(a^2-ab+b^2)$ for $a^3-b^3$ (\texttt{exact\_04}), $\cos^2 x + \sin^2 x$ for $\cos(2x)$ (\texttt{exact\_12}), $(x+3)^2+5$ for $x^2+6x+5$ (\texttt{exact\_16}), and $x-\frac{1}{x}$ for $a+\frac{1}{a}$ (\texttt{exact\_18}).
+\end{itemize}
+
+\subsection{4. Symbolic Equivalence Coverage and MathIR Benchmarks}
+Prior symbolic-neural research (Lample \& Charton, ICLR 2020~\cite{lample2020}; Meurer et al., PeerJ CS 2017~\cite{meurer2017}) and standardized MathIR benchmarks (ARQMath, Zanibbi et al.\ 2020~\cite{zanibbi2020}; MIRB, Ju \& Dong 2025~\cite{ju2025}) emphasize evaluating equivalence across distinct mathematical transformations rather than polynomials alone. Accordingly, Table~\ref{tab:test_taxonomy} organizes the 20 pairs across \textbf{five algebraic categories}: (I) Polynomial Expansion \& Factorization, (II) Rational Addition \& Cancellation, (III) Trigonometric Double-Angle Identities, (IV) Exponent Laws \& Completing the Square, and (V) Variable Renaming ($\alpha$-Equivalence) \& Logarithmic Domain Boundaries.
+
+\begin{table}[H]
+	\centering
+	\footnotesize
+	\caption{Taxonomy of the 10 Contrastive Triplets (20 Pairs) in \nolinkurl{data/adversarial/exact_symbolic.json}.}
+	\label{tab:test_taxonomy}
+	\begin{tabularx}{\textwidth}{@{}L{2.5cm} L{2.3cm} L{3.1cm} L{3.0cm} Y@{}}
+		\toprule
+		\textbf{Category} & \textbf{Query $Q_k$} & \textbf{Hard Pos $C_k^{+}$} & \textbf{Hard Neg $C_k^{-}$} & \textbf{Cognitive / Theoretical Basis} \\
+		\midrule
+		I. Polynomial & $(a+b)^2$ & $a^2+2ab+b^2$ (\texttt{01}) & $a^2+b^2$ (\texttt{02}) & Binomial expansion vs.\ linearity fallacy~\cite{matz1982}. \\
+		\addlinespace[2pt]
+		& $a^3-b^3$ & $(a-b)(a^2+ab+b^2)$ (\texttt{03}) & $(a-b)(a^2-ab+b^2)$ (\texttt{04}) & Cubic factoring vs.\ middle-sign mal-rule~\cite{brown1978}. \\
+		\addlinespace[2pt]
+		II. Rational & $\frac{1}{a}+\frac{1}{b}$ & $\frac{a+b}{ab}$ (\texttt{05}) & $\frac{1}{a+b}$ (\texttt{06}) & Common denominator vs.\ reciprocal addition~\cite{matz1982}. \\
+		\addlinespace[2pt]
+		& $\frac{x^2-1}{x-1}$ & $x+1$ (\texttt{07}) & $x-1$ (\texttt{08}) & Factor cancellation vs.\ token-length drop~\cite{karpukhin2020}. \\
+		\addlinespace[2pt]
+		III. Trig & $\sin(2x)$ & $2\sin(x)\cos(x)$ (\texttt{09}) & $2\sin(x)$ (\texttt{10}) & Double-angle vs.\ scalar pull-out linearity~\cite{matz1982}. \\
+		\addlinespace[2pt]
+		& $\cos(2x)$ & $\cos^2(x)-\sin^2(x)$ (\texttt{11}) & $\cos^2(x)+\sin^2(x)$ (\texttt{12}) & Trig identity vs.\ Pythagorean sign slip~\cite{meurer2017}. \\
+		\addlinespace[2pt]
+		IV. Exp/Quad & $a^{m+n}$ & $a^m \cdot a^n$ (\texttt{13}) & $a^m + a^n$ (\texttt{14}) & Exponent law vs.\ additive distribution~\cite{matz1982}. \\
+		\addlinespace[2pt]
+		& $x^2+6x+5$ & $(x+3)^2-4$ (\texttt{15}) & $(x+3)^2+5$ (\texttt{16}) & Completing the square vs.\ constant offset~\cite{brown1978}. \\
+		\addlinespace[2pt]
+		V. $\alpha$-Rename / Domain & $a+\frac{1}{a}$ & $x+\frac{1}{x}$ (\texttt{17}) & $x-\frac{1}{x}$ (\texttt{18}) & Variable-renaming invariance ($H_1$) vs.\ sign flip~\cite{ribeiro2020}. \\
+		\addlinespace[2pt]
+		& $\ln(a \cdot b)$ & $\ln(a)+\ln(b)$ (\texttt{19}) & $\ln(a+b)$ (\texttt{20}) & Positive-real domain boundary vs.\ log fallacy~\cite{meurer2017}. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}[style=monokaiJson, caption={Excerpt of Contrastive Triplet Structure in \nolinkurl{data/adversarial/exact_symbolic.json}.}]
+  {
+    "id": "exact_17",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "a + \\frac{1}{a}",
+    "candidate": "x + \\frac{1}{x}",
+    "note": "Alpha-equivalence under variable renaming (Hypothesis H1)"
+  },
+  {
+    "id": "exact_18",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "a + \\frac{1}{a}",
+    "candidate": "x - \\frac{1}{x}",
+    "note": "Variable-renamed expression with reciprocal sign flip"
+  }
+\end{lstlisting}
+\end{minipage}
+
+% ==================== SECTION 3: BEFORE VS AFTER BENCHMARK ====================
+\section{Quantitative Benchmark: Before vs.\ After Applying the Tests}
+
+All benchmarks were executed on the unmodified \nolinkurl{scripts/eval_adversarial.py} pipeline using \texttt{tbs17/MathBERT}. Both offline-normalized mode (\texttt{MATHIR\_OFFLINE=1}) and default online mode yielded identical outputs across all groups because formulas without prose bypass translation differences.
+
+\subsection{Application-Level Comparison (Before vs.\ After Suite Expansion)}
+Table~\ref{tab:before_after} compares the application benchmark \textbf{Before} adding our tests (the initial 2-pair template in \nolinkurl{exact_symbolic.json}, total app $N=24$) against \textbf{After} populating the 20-pair suite (total app $N=42$).
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Official \nolinkurl{scripts/eval_adversarial.py} Benchmark Before ($N=24$) vs.\ After ($N=42$).}
+	\label{tab:before_after}
+	\begin{tabularx}{\textwidth}{@{}L{3.5cm} C{1.5cm} C{2.3cm} C{2.3cm} C{1.8cm} Y@{}}
+		\toprule
+		\textbf{Benchmark Split} & \textbf{Pairs ($n$)} & \textbf{Baseline Acc ($\tau=0.80$)} & \textbf{Hybrid Acc ($\tau=0.80$)} & \textbf{$\Delta$ Acc} & \textbf{Diagnostic Observation} \\
+		\midrule
+		\multicolumn{6}{@{}l}{\textit{Before Expanding \nolinkurl{exact_symbolic.json} (Template Baseline, Total $N=24$)}} \\
+		\texttt{exact\_symbolic} & 2 & 0.0\% (0/2) & 50.0\% (1/2) & +50.0\,pp & Too small ($n=2$); hid domain \& cancellation gaps. \\
+		\texttt{natural\_language} & 2 & 50.0\% (1/2) & 50.0\% (1/2) & 0.0\,pp & Template placeholder (Duy's pending split). \\
+		\texttt{structural} & 20 & 50.0\% (10/20) & 90.0\% (18/20) & +40.0\,pp & Stage 2 gate resolves polarity/fraction flips. \\
+		\textbf{App Total (Before)} & \textbf{24} & \textbf{45.8\% (11/24)} & \textbf{83.3\% (20/24)} & \textbf{+37.5\,pp} & Overstated overall recall due to $n=2$ exact split. \\
+		\midrule
+		\multicolumn{6}{@{}l}{\textit{After Applying 20-Pair Exact Symbolic Suite (Total $N=42$)}} \\
+		\texttt{exact\_symbolic} & 20 & 25.0\% (5/20) & 65.0\% (13/20) & +40.0\,pp & Rescues 8/10 positives; exposes 5 unpenalized FPs. \\
+		\texttt{natural\_language} & 2 & 50.0\% (1/2) & 50.0\% (1/2) & 0.0\,pp & Unchanged (outside 25125006 sub-task scope). \\
+		\texttt{structural} & 20 & 50.0\% (10/20) & 90.0\% (18/20) & +40.0\,pp & Unchanged (Toàn's split, consistent). \\
+		\textbf{App Total (After)} & \textbf{42} & \textbf{38.1\% (16/42)} & \textbf{76.2\% (32/42)} & \textbf{+38.1\,pp} & Balanced 42-pair stress test; statistically grounded. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\subsection{Per-Pair Breakdown and Aggregate Statistical Metrics on \texttt{exact\_symbolic.json}}
+Table~\ref{tab:per_pair} reports the exact scores produced by Baseline MathBERT and Full Hybrid for all 20 pairs, and Table~\ref{tab:agg_metrics} summarizes binary classification and contrastive triplet ranking metrics.
+
+\begin{table}[H]
+	\centering
+	\scriptsize
+	\caption{Per-Pair Evaluation on \nolinkurl{data/adversarial/exact_symbolic.json} ($\tau = 0.80$).}
+	\label{tab:per_pair}
+	\begin{tabularx}{\textwidth}{@{}L{1.45cm} L{2.15cm} R{1.15cm} L{2.15cm} R{1.05cm} C{1.1cm} C{1.1cm} Y@{}}
+		\toprule
+		\textbf{ID} & \textbf{Ground Truth} & \textbf{Raw Sim} & \textbf{Stage 3 CAS} & \textbf{Hybrid} & \textbf{Base OK} & \textbf{Hyb OK} & \textbf{Gate / Outcome Note} \\
+		\midrule
+		\texttt{exact\_01} & \texttt{hard\_positive} & 0.7253 & \texttt{EQUIV\_PROVEN} & 0.9753 & No & \textbf{Yes} & CAS $+0.25$ rescues TP. \\
+		\texttt{exact\_02} & \texttt{hard\_negative} & 0.8333 & \texttt{NOT\_EQUIV} & 0.8333 & No & \textbf{No} & Unpenalized FP ($\ge 0.80$). \\
+		\texttt{exact\_03} & \texttt{hard\_positive} & 0.6406 & \texttt{EQUIV\_PROVEN} & 0.8906 & No & \textbf{Yes} & CAS $+0.25$ rescues TP. \\
+		\texttt{exact\_04} & \texttt{hard\_negative} & 0.6546 & \texttt{NOT\_EQUIV} & 0.6546 & Yes & \textbf{Yes} & Rejected; stays $< 0.80$. \\
+		\texttt{exact\_05} & \texttt{hard\_positive} & 0.7564 & \texttt{EQUIV\_PROVEN} & 1.0000 & No & \textbf{Yes} & CAS $+0.25$ capped at 1.0. \\
+		\texttt{exact\_06} & \texttt{hard\_negative} & 0.8993 & \texttt{NOT\_EQUIV} & 0.8993 & No & \textbf{No} & Unpenalized FP ($\ge 0.80$). \\
+		\texttt{exact\_07} & \texttt{hard\_positive} & 0.4706 & \texttt{EQUIV\_PROVEN} & 0.7206 & No & \textbf{No} & Wins P@1 ($>0.510$), FN at $\tau$. \\
+		\texttt{exact\_08} & \texttt{hard\_negative} & 0.5096 & \texttt{NOT\_EQUIV} & 0.5096 & Yes & \textbf{Yes} & Correctly below $\tau = 0.80$. \\
+		\texttt{exact\_09} & \texttt{hard\_positive} & 0.7756 & \texttt{EQUIV\_PROVEN} & 1.0000 & No & \textbf{Yes} & Trig identity rescued. \\
+		\texttt{exact\_10} & \texttt{hard\_negative} & 0.8516 & \texttt{NOT\_EQUIV} & 0.8516 & No & \textbf{No} & Unpenalized FP ($\ge 0.80$). \\
+		\texttt{exact\_11} & \texttt{hard\_positive} & 0.7405 & \texttt{EQUIV\_PROVEN} & 0.9905 & No & \textbf{Yes} & \texttt{trigsimp} rescues TP. \\
+		\texttt{exact\_12} & \texttt{hard\_negative} & 0.7395 & \texttt{NOT\_EQUIV} & 0.7395 & Yes & \textbf{Yes} & Rejected; stays $< 0.80$. \\
+		\texttt{exact\_13} & \texttt{hard\_positive} & 0.7845 & \texttt{EQUIV\_PROVEN} & 1.0000 & No & \textbf{Yes} & Exponent law rescued. \\
+		\texttt{exact\_14} & \texttt{hard\_negative} & 0.8877 & \texttt{NOT\_EQUIV} & 0.8877 & No & \textbf{No} & Unpenalized FP ($\ge 0.80$). \\
+		\texttt{exact\_15} & \texttt{hard\_positive} & 0.6919 & \texttt{EQUIV\_PROVEN} & 0.9419 & No & \textbf{Yes} & Vertex form rescued. \\
+		\texttt{exact\_16} & \texttt{hard\_negative} & 0.7837 & \texttt{NOT\_EQUIV} & 0.7837 & Yes & \textbf{Yes} & Rejected; stays $< 0.80$. \\
+		\texttt{exact\_17} & \texttt{hard\_positive} & 0.7945 & \texttt{EQUIV\_PROVEN} & 1.0000 & No & \textbf{Yes} & $\alpha$-renaming ($H_1$) rescued. \\
+		\texttt{exact\_18} & \texttt{hard\_negative} & 0.7660 & \texttt{NOT\_EQUIV} & 0.7660 & Yes & \textbf{Yes} & Rejected; stays $< 0.80$. \\
+		\texttt{exact\_19} & \texttt{hard\_positive} & 0.7489 & \texttt{NOT\_EQUIV} & 0.7489 & No & \textbf{No} & Complex log branch-cut fail. \\
+		\texttt{exact\_20} & \texttt{hard\_negative} & 0.8023 & \texttt{NOT\_EQUIV} & 0.8023 & No & \textbf{No} & Unpenalized FP ($\ge 0.80$). \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Aggregate Classification and Contrastive Triplet Ranking Metrics on \nolinkurl{exact_symbolic.json}.}
+	\label{tab:agg_metrics}
+	\begin{tabularx}{\textwidth}{@{}L{4.8cm} C{2.5cm} C{2.5cm} Y@{}}
+		\toprule
+		\textbf{Evaluation Metric} & \textbf{Baseline MathBERT} & \textbf{Full Hybrid} & \textbf{Statistical / Diagnostic Interpretation} \\
+		\midrule
+		Binary Accuracy ($\tau=0.80$, $n=20$) & 25.0\% (5/20) & \textbf{65.0\% (13/20)} & $+40.0$\,pp gain driven by Stage 3 recall. \\
+		Hard Positive Recall ($n=10$) & 0.0\% (0/10) & \textbf{80.0\% (8/10)} & Baseline missed 10/10 valid reformulations. \\
+		Hard Negative Specificity ($n=10$) & 50.0\% (5/10) & 50.0\% (5/10) & Unchanged: Stage 2/3 never penalize \texttt{NOT\_EQUIV}. \\
+		Triplet Pairwise \texttt{P@1} ($n=10$) & 20.0\% (2/10) & \textbf{90.0\% (9/10)} & Hybrid flips 7/8 inverted neural rankings. \\
+		Triplet \texttt{MRR} ($n=10$) & 0.600 & \textbf{0.950} & Only \texttt{exact\_19/20} ranks below its fallacy. \\
+		Mean Margin $\Delta m = s^{+} - s^{-}$ & $-0.0599$ & \textbf{$+0.1540$} & Wilcoxon $W=0.0000$, \textbf{$p = 0.003906$} ($p < 0.01$). \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+% ==================== SECTION 4: CONCLUSION ====================
+\section{Conclusions: Why It Worked vs.\ Why It Didn't Work}
+
+\subsection{Why the Hybrid Pipeline Worked}
+\begin{enumerate}
+	\item \textbf{Deterministic Symbolic Simplification Rescues Neural Underscoring ($H_1$ Validated):} Baseline MathBERT achieved \textbf{0.0\% recall} on the 10 true identities because algebraic expansion, factoring, and trigonometric rewriting alter token length and operator tokens (raw cosine $0.4706$--$0.7945 < 0.80$). SymPy's \texttt{simplify()} and \texttt{trigsimp()} proved $\Delta = 0$ on 9 of 10 identities, lifting 8 of them cleanly above $0.80$ ($0.8906$--$1.0000$).
+	\item \textbf{Canonical $\alpha$-Renaming Delivers Variable Invariance:} On \texttt{exact\_17} ($a+\frac{1}{a}$ vs.\ $x+\frac{1}{x}$), \texttt{canonicalize\_symbols} aligned disjoint variables to canonical symbols $\_v_0$, proving \texttt{EQUIV\_PROVEN} and lifting the score from $0.7945$ to $1.0000$ while rejecting the sign-flipped distraction \texttt{exact\_18} ($0.7660$).
+	\item \textbf{Numerical Probing Prevents False CAS Boosts and Flips Rank Inversions:} Baseline MathBERT exhibited severe \textbf{score inversion} on 8 of 10 triplets (mean margin $\Delta m = -0.0599$), ranking human misconceptions above valid identities. SymPy's $<1$\,ms complex probe (\texttt{numerical\_probe\_equal}) rejected 10/10 fallacies from receiving the $+0.25$ bonus, flipping 7 inverted triplets and raising \texttt{P@1} from \textbf{20.0\%} to \textbf{90.0\%} ($p = 0.0039$).
+\end{enumerate}
+
+\subsection{Why It Didn't Work on Remaining Failure Cases (Root Causes)}
+\begin{enumerate}
+	\item \textbf{Asymmetric Reward-Only Stage 3 \& Stage 2 Rule Blindness on Linearity Fallacies (\texttt{exact\_02}, \texttt{06}, \texttt{10}, \texttt{14}, \texttt{20}):} All 5 remaining False Positives share the exact same mechanism: SymPy \emph{correctly} returned \texttt{NOT\_EQUIV}, yet \texttt{HybridMathIRPipeline.score\_candidate} only adds $+0.25$ when \texttt{cas\_equivalent=True} and applies \textbf{zero penalty} when \texttt{NOT\_EQUIV}. Meanwhile, Stage 2's \texttt{structural\_gate.py} only checks inequality polarity flips, fraction numerator/denominator swaps, and disjoint trig functions, yielding \texttt{gate\_reasons = []} on all 20 pairs. Thus, linearity fallacies with raw MathBERT cosine $\ge 0.80$ ($0.8023$--$0.8993$) pass unattenuated.
+	\item \textbf{Bounded Boost Ceiling Under Token-Deletion Collapse (\texttt{exact\_07}):} On $\frac{x^2-1}{x-1}$ vs.\ $x+1$, SymPy proved \texttt{EQUIV\_PROVEN} and Hybrid ranked it \#1 over $x-1$ ($0.7206 > 0.5096$), but extreme lexical divergence drove MathBERT's raw cosine down to $0.4706$, so the bounded $+0.25$ boost stopped at $0.7206 < 0.80$.
+	\item \textbf{Complex-Domain Branch Cuts on Unconstrained Transcendental Symbols (\texttt{exact\_19}):} On $\ln(a \cdot b)$ vs.\ $\ln(a)+\ln(b)$, SymPy treats unconstrained symbols as $a, b \in \mathbb{C}$ by default, where $\ln(ab) \neq \ln(a) + \ln(b)$ across principal branch cuts ($\arg(a)+\arg(b) \notin (-\pi,\pi]$), returning \texttt{NOT\_EQUIV} ($0.7489 < 0.80$).
+\end{enumerate}
+
+\paragraph{Actionable Recommendations for Final Integration:}
+(i) For pure-formula queries where Stage 3 parses both sides cleanly and returns \texttt{NOT\_EQUIV}, apply a soft symbolic mismatch damping factor (e.g., $\times 0.75$) instead of leaving raw neural false positives unpenalized; and (ii) declare \texttt{positive=True} real-domain assumptions inside a secondary SymPy check for elementary logarithmic/radical identities when complex-domain simplification rejects equivalence.
+
+% ==================== REFERENCES ====================
+\begin{thebibliography}{10}
+	\bibitem{ribeiro2020} M.~T. Ribeiro, T.~Wu, C.~Guestrin, and S.~Singh, ``Beyond Accuracy: Behavioral Testing of NLP Models with CheckList,'' in \textit{Proc.\ ACL}, pp.\ 4902--4912, 2020.
+	\bibitem{karpukhin2020} V.~Karpukhin, B.~Oguz, S.~Min, P.~Lewis, L.~Wu, S.~Edunov, D.~Chen, and W.-t.\ Yih, ``Dense Passage Retrieval for Open-Domain Question Answering,'' in \textit{Proc.\ EMNLP}, pp.\ 6769--6781, 2020.
+	\bibitem{shen2021} J.~T. Shen, M.~Yamashita, E.~Prihar, N.~Heffernan, X.~Wu, B.~Graff, and D.~Lee, ``MathBERT: A Pre-trained Language Model for General NLP Tasks in Mathematics Education,'' \textit{arXiv:2106.07340} (NeurIPS MATHAI4ED), 2021.
+	\bibitem{ethayarajh2019} K.~Ethayarajh, ``How Contextual are Contextualized Word Representations? Comparing the Geometry of BERT, ELMo, and GPT-2 Embeddings,'' in \textit{Proc.\ EMNLP-IJCNLP}, pp.\ 55--65, 2019.
+	\bibitem{matz1982} M.~Matz, ``Towards a Process Model for High School Algebra Errors,'' in \textit{Intelligent Tutoring Systems}, D.~Sleeman and J.~S. Brown, Eds., Academic Press, pp.\ 25--50, 1982.
+	\bibitem{brown1978} J.~S. Brown and R.~R. Burton, ``Diagnostic Models for Procedural Bugs in Basic Mathematical Skills,'' \textit{Cognitive Science}, vol.\ 2, no.\ 2, pp.\ 155--192, 1978.
+	\bibitem{lample2020} G.~Lample and F.~Charton, ``Deep Learning for Symbolic Mathematics,'' in \textit{Proc.\ ICLR}, 2020.
+	\bibitem{mansouri2019} B.~Mansouri, S.~Rohatgi, D.~W. Oard, J.~Wu, C.~L. Giles, and R.~Zanibbi, ``Tangent-CFT: An Embedding Model for Mathematical Formulas,'' in \textit{Proc.\ ACM SIGIR ICTIR}, pp.\ 11--18, 2019.
+	\bibitem{zanibbi2020} R.~Zanibbi, D.~W. Oard, A.~Agarwal, and B.~Mansouri, ``Overview of ARQMath 2020: CLEF Lab on Answer Retrieval for Questions with Math,'' in \textit{CLEF 2020}, LNCS 12260, Springer, 2020.
+	\bibitem{zanibbi2024} R.~Zanibbi, B.~Mansouri, and A.~Agarwal, ``Mathematical Information Retrieval: Search and Question Answering,'' \textit{arXiv:2408.11646}, 2024.
+	\bibitem{meurer2017} A.~Meurer et al., ``SymPy: Symbolic Computing in Python,'' \textit{PeerJ Computer Science}, 3:e103, 2017.
+	\bibitem{ju2025} H.~Ju and B.~Dong, ``MIRB: Mathematical Information Retrieval Benchmark,'' \textit{arXiv:2505.15585}, 2025.
+\end{thebibliography}
+
+\end{document}
