@@ -13,6 +13,150 @@
     "label": "hard_negative",
     "query": "(a+b)^2",
     "candidate": "a^2 + b^2",
-    "note": "Classic cross-term fallacy"
+    "note": "Classic cross-term fallacy (Freshman's Dream)"
+  },
+  {
+    "id": "exact_03",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "a^3 - b^3",
+    "candidate": "(a - b)(a^2 + ab + b^2)",
+    "note": "Difference of cubes factorization identity"
+  },
+  {
+    "id": "exact_04",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "a^3 - b^3",
+    "candidate": "(a - b)(a^2 - ab + b^2)",
+    "note": "Middle-term sign fallacy in cubic factorization"
+  },
+  {
+    "id": "exact_05",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "\\frac{1}{a} + \\frac{1}{b}",
+    "candidate": "\\frac{a + b}{ab}",
+    "note": "Common-denominator rational addition identity"
+  },
+  {
+    "id": "exact_06",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "\\frac{1}{a} + \\frac{1}{b}",
+    "candidate": "\\frac{1}{a + b}",
+    "note": "Additive denominator concatenation fallacy"
+  },
+  {
+    "id": "exact_07",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "\\frac{x^2 - 1}{x - 1}",
+    "candidate": "x + 1",
+    "note": "Rational binomial factor cancellation identity"
+  },
+  {
+    "id": "exact_08",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "\\frac{x^2 - 1}{x - 1}",
+    "candidate": "x - 1",
+    "note": "Sign-inversion cancellation error on difference of squares"
+  },
+  {
+    "id": "exact_09",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "\\sin(2x)",
+    "candidate": "2\\sin(x)\\cos(x)",
+    "note": "Double-angle sine expansion identity"
+  },
+  {
+    "id": "exact_10",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "\\sin(2x)",
+    "candidate": "2\\sin(x)",
+    "note": "Linear scalar extraction fallacy on trigonometric argument"
+  },
+  {
+    "id": "exact_11",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "\\cos(2x)",
+    "candidate": "\\cos^2(x) - \\sin^2(x)",
+    "note": "Double-angle cosine trigonometric identity"
+  },
+  {
+    "id": "exact_12",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "\\cos(2x)",
+    "candidate": "\\cos^2(x) + \\sin^2(x)",
+    "note": "Sign confusion conflating cos(2x) with Pythagorean unit sum"
+  },
+  {
+    "id": "exact_13",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "a^{m + n}",
+    "candidate": "a^{m} \\cdot a^{n}",
+    "note": "Product-of-powers exponent law"
+  },
+  {
+    "id": "exact_14",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "a^{m + n}",
+    "candidate": "a^{m} + a^{n}",
+    "note": "Additive exponent distribution fallacy"
+  },
+  {
+    "id": "exact_15",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "x^2 + 6x + 5",
+    "candidate": "(x + 3)^2 - 4",
+    "note": "Completing-the-square vertex form equivalence"
+  },
+  {
+    "id": "exact_16",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "x^2 + 6x + 5",
+    "candidate": "(x + 3)^2 + 5",
+    "note": "Unadjusted constant offset in completing the square"
+  },
+  {
+    "id": "exact_17",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "a + \\frac{1}{a}",
+    "candidate": "x + \\frac{1}{x}",
+    "note": "Alpha-equivalence under variable renaming (Hypothesis H1)"
+  },
+  {
+    "id": "exact_18",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "a + \\frac{1}{a}",
+    "candidate": "x - \\frac{1}{x}",
+    "note": "Variable-renamed expression with reciprocal sign flip"
+  },
+  {
+    "id": "exact_19",
+    "group": "exact",
+    "label": "hard_positive",
+    "query": "\\ln(a \\cdot b)",
+    "candidate": "\\ln(a) + \\ln(b)",
+    "note": "Logarithmic product-to-sum identity (positive real domain)"
+  },
+  {
+    "id": "exact_20",
+    "group": "exact",
+    "label": "hard_negative",
+    "query": "\\ln(a \\cdot b)",
+    "candidate": "\\ln(a + b)",
+    "note": "Multiplicative-to-additive argument confusion inside logarithm"
   }
 ]
