@@ -97,9 +97,9 @@ Our contributions are threefold:
 
 % ==================== SECTION 2: RELATED WORK ====================
 \section{Related Work}
-\paragraph{Formula Canonicalization and Tree Representations.} Prior work distinguishes between visual Symbol Layout Trees (SLT) and semantic Operator Trees (OPT)~\cite{mir_book2024}. Canonicalizing expressions before matching reduces superficial notation variance while preserving operator hierarchy.
-\paragraph{Cross-Lingual Query Normalization.} English-pretrained models suffer severe subword fragmentation on accented Vietnamese text. Protecting inline \LaTeX{} delimiters via regex masking before dictionary- and NMT-based translation preserves mathematical symbols while restoring semantic alignment.
-\paragraph{Hybrid Re-Ranking.} Two-stage coarse-to-fine retrieval combines fast vector recall (FAISS) with slower, higher-precision structural or symbolic verifiers applied only to the Top-$K$ candidates~\cite{tangentcfted2020}, balancing retrieval quality with interactive latency.
+\paragraph{Neural Representations and Dense Math Retrieval.} Pre-trained Transformer encoders built on BERT~\cite{bert2019} have been adapted to mathematical text and formulas in MathBERT~\cite{mathbert_shen,mathbert_peng} and token/passage-level dense retrievers~\cite{dense2022}. Combined with approximate or exact inner-product vector indexes such as FAISS~\cite{faiss2019}, dense retrieval enables sub-second search over large mathematical collections, though pure-text checkpoints struggle with 2D structural inversions.
+\paragraph{Formula Canonicalization, Tree Representations, and Benchmarks.} Prior structural MathIR work distinguishes between visual Symbol Layout Trees (SLT) and semantic Operator Trees (OPT)~\cite{davila2017,mir_book2024}, powering embedding and Tree Edit Distance systems such as Tangent-CFT~\cite{tangentcft2019} and Tangent-CFTED~\cite{tangentcfted2020}. Standardized evaluation is anchored by CLEF ARQMath~\cite{arqmath2020} and the unified MIRB benchmark~\cite{mirb2025}.
+\paragraph{Hybrid Fusion, Cross-Lingual Normalization, and Symbolic Verification.} Multi-channel retrieval frequently combines lexical BM25~\cite{bm25} and dense/structural channels via Reciprocal Rank Fusion (RRF)~\cite{rrf2009}, while coarse-to-fine pipelines cascade fast vector recall with deterministic symbolic verification via SymPy~\cite{sympy2017} and regex-protected cross-lingual query normalization.
 
 % ==================== SECTION 3: APPROACH ====================
 \section{Approach: 3-Stage Neuro-Symbolic Hybrid Architecture}
@@ -227,35 +227,36 @@ Stage 1+2+3: Full Hybrid (+ SymPy CAS) & 83.22\% & 84.24\% & 87.27\% \\
 \end{tabular}
 \end{table}
 
-\paragraph{60-Pair Adversarial Benchmark and Teammate Engineering Benchmarks.} On the 60-pair Adversarial Benchmark (on the current \texttt{main} codebase with \texttt{lark} equation parsing), Full Hybrid achieves \textbf{78.3\% accuracy} (47/60: TP=28, TN=19, FP=11, FN=2; 13 errors = 7 exact + 4 natural language + 2 structural) at the predefined threshold of $\tau = 0.80$, compared to 43.3\% (26/60) for \texttt{tbs17/MathBERT} (+35.0 percentage points), and reaches \textbf{86.7\%} (52/60, 8 errors) at $\tau = 0.90$. Table~\ref{tab:adv_ablation} summarizes the component-combination confusion matrix from our ablation run (pre-\texttt{lark} baseline at $\tau=0.80$), and Table~\ref{tab:threshold} with Figure~\ref{fig:adv_chart} shows threshold sensitivity across 0.50 - 0.90. Additionally, dedicated module benchmarks in \texttt{reports/OPTIMIZATION\_REPORT.md} confirm: (1) on the 30-pair Vietnamese-English test set (\texttt{tests/vi\_en\_test\_cases.json}), Stage 1 (Formula-Anchored Embedding + SQLite cache) raises mean cosine similarity from 59.39\% to 99.14\% ($p = 4.51 \times 10^{-14}$) with 30/30 (100\%) \LaTeX{} preservation; (2) 3-channel Hybrid RRF (FAISS + Tangent-S + LaTeX BM25~\cite{bm25,rrf2009}) lifts Recall@50 from 61.93\% to 64.51\%; and (3) Stage 3 Anisotropy calibration on 1,000 random pairs ($\mu_{\text{rand}} = 0.3976$), canonical $\alpha$-renaming ($a+1/a \equiv x+1/x$), complex numerical probing ($<1$ ms), and a 4-worker parallel pool achieve 105-216 ms end-to-end API latency.
+\paragraph{60-Pair Adversarial Benchmark and Teammate Engineering Benchmarks.} On the 60-pair Adversarial Benchmark (on the current \texttt{main} codebase with \texttt{lark} equation parsing), Full Hybrid achieves \textbf{78.3\% accuracy} (47/60: TP=28, TN=19, FP=11, FN=2; F1=81.2\%; 13 errors = 7 exact + 4 natural language + 2 structural) at the predefined threshold of $\tau = 0.80$, compared to 43.3\% (26/60, F1=37.0\%) for \texttt{tbs17/MathBERT} (+35.0 percentage points), and reaches \textbf{86.7\%} (52/60, F1=87.1\%, 8 errors) at $\tau = 0.90$. On the 30 adversarial triplets, the score margin $\Delta m = s^+ - s^-$ rises from $-0.020$ to $+0.329$ (Triplet P@1 increases from 40.0\% to 90.0\%, Wilcoxon signed-rank $W = 4.0$, $p = 3.88 \times 10^{-6} < 0.05$, Cohen's $d = 1.37$), formally rejecting $H_0$ and supporting $H_1, H_2, H_3$. Table~\ref{tab:adv_ablation} reports the full 5-way ablation and confusion matrix at $\tau=0.80$ (including standalone VN$\to$EN), while Table~\ref{tab:threshold} and Figure~\ref{fig:adv_chart} show threshold sensitivity across 0.50 - 0.90. Additionally, dedicated module benchmarks in \texttt{reports/OPTIMIZATION\_REPORT.md} confirm: (1) on the 30-pair Vietnamese-English test set (\texttt{tests/vi\_en\_test\_cases.json}), Stage 1 (Formula-Anchored Embedding + SQLite cache) raises mean cosine similarity from 59.39\% to 99.14\% ($p = 4.51 \times 10^{-14}$) with 30/30 (100\%) \LaTeX{} preservation; (2) 3-channel Hybrid RRF (FAISS + Tangent-S + LaTeX BM25~\cite{bm25,rrf2009}) lifts Recall@50 from 61.93\% to 64.51\%; and (3) Stage 3 Anisotropy calibration on 1,000 random pairs ($\mu_{\text{rand}} = 0.3976$), canonical $\alpha$-renaming ($a+1/a \equiv x+1/x$), complex numerical probing ($<1$ ms), and a 4-worker parallel pool achieve 105-216 ms end-to-end API latency.
 
 \begin{table}[H]
 \centering
-\caption{4-Way Ablation and Confusion Matrix on 60 Adversarial Pairs (Threshold $0.80$).}\label{tab:adv_ablation}
+\caption{5-Way Ablation and Confusion Matrix on 60 Adversarial Pairs (Threshold $\tau = 0.80$, \texttt{main}).}\label{tab:adv_ablation}
 \begin{tabular}{lccccccccc}
 \toprule
 \textbf{Configuration} & \textbf{TP} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{Spec} \\
 \midrule
 MathBERT (Raw) & 10 & 16 & 14 & 20 & 43.3\% & 41.7\% & 33.3\% & 37.0\% & 53.3\% \\
+MathBERT + VN$\to$EN & 18 & 7 & 23 & 12 & 41.7\% & 43.9\% & 60.0\% & 50.7\% & 23.3\% \\
 MathBERT + VN$\to$EN + Gate & 18 & 19 & 11 & 12 & 61.7\% & 62.1\% & 60.0\% & 61.0\% & 63.3\% \\
-MathBERT + VN$\to$EN + SymPy & 23 & 7 & 23 & 7 & 50.0\% & 50.0\% & 76.7\% & 60.5\% & 23.3\% \\
-\textbf{Full Hybrid (Stage 1+2+3)} & \textbf{23} & \textbf{19} & \textbf{11} & \textbf{7} & \textbf{70.0\%} & \textbf{67.6\%} & \textbf{76.7\%} & \textbf{71.9\%} & \textbf{63.3\%} \\
+MathBERT + VN$\to$EN + SymPy & 28 & 7 & 23 & 2 & 58.3\% & 54.9\% & 93.3\% & 69.1\% & 23.3\% \\
+\textbf{Full Hybrid (Stage 1+2+3)} & \textbf{28} & \textbf{19} & \textbf{11} & \textbf{2} & \textbf{78.3\%} & \textbf{71.8\%} & \textbf{93.3\%} & \textbf{81.2\%} & \textbf{63.3\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{table}[H]
 \centering
-\caption{Threshold Sensitivity Analysis on 60 Adversarial Pairs (0.50 - 0.90).}\label{tab:threshold}
+\caption{Threshold Sensitivity Analysis on 60 Adversarial Pairs (0.50 - 0.90, \texttt{main}).}\label{tab:threshold}
 \begin{tabular}{ccccc}
 \toprule
 \textbf{Threshold} & \textbf{Baseline Acc} & \textbf{Baseline F1} & \textbf{Hybrid Acc} & \textbf{Hybrid F1} \\
 \midrule
-0.50 & 46.7\% & 61.0\% & \textbf{66.7\%} & \textbf{74.4\%} \\
-0.60 & 45.0\% & 57.1\% & \textbf{68.3\%} & \textbf{75.3\%} \\
-0.70 & 48.3\% & 55.1\% & \textbf{71.7\%} & \textbf{77.3\%} \\
-0.80 & 43.3\% & 37.0\% & \textbf{70.0\%} & \textbf{71.9\%} \\
-0.90 & 55.0\% & 37.2\% & \textbf{78.3\%} & \textbf{77.2\%} \\
+0.50 & 46.7\% & 61.0\% & \textbf{68.3\%} & \textbf{75.9\%} \\
+0.60 & 45.0\% & 57.1\% & \textbf{70.0\%} & \textbf{76.9\%} \\
+0.70 & 48.3\% & 55.1\% & \textbf{73.3\%} & \textbf{78.9\%} \\
+0.80 & 43.3\% & 37.0\% & \textbf{78.3\%} & \textbf{81.2\%} \\
+0.90 & 55.0\% & 37.2\% & \textbf{86.7\%} & \textbf{87.1\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -280,18 +281,18 @@ MathBERT + VN$\to$EN + SymPy & 23 & 7 & 23 & 7 & 50.0\% & 50.0\% & 76.7\% & 60.5
     grid style=dashed
 ]
 \addplot[fill=gray!55] coordinates {(0.50,46.7) (0.60,45.0) (0.70,48.3) (0.80,43.3) (0.90,55.0)};
-\addplot[fill=blue!65!black] coordinates {(0.50,66.7) (0.60,68.3) (0.70,71.7) (0.80,70.0) (0.90,78.3)};
+\addplot[fill=blue!65!black] coordinates {(0.50,68.3) (0.60,70.0) (0.70,73.3) (0.80,78.3) (0.90,86.7)};
 \legend{Baseline (\texttt{tbs17/MathBERT}), Full Hybrid (Stage 1+2+3)}
 \end{axis}
 \end{tikzpicture}
 \caption{Accuracy comparison between \texttt{tbs17/MathBERT} and Full Hybrid across decision thresholds 0.50 - 0.90 on the 60-pair Adversarial Benchmark (matching Table~\ref{tab:threshold}).}\label{fig:adv_chart}
 \end{figure}
 
-\paragraph{Error Analysis and Limitations.} Inspecting all 13 remaining errors (21.7\%) on the current \texttt{main} codebase at the predefined threshold of $\tau = 0.80$ (78.3\% accuracy, 47/60) reveals: (1) in \texttt{exact\_symbolic} (7 errors), 5 cases were flagged \texttt{NOT\_EQUIV} by SymPy but not penalized, 1 had low neural similarity ($0.471$), and 1 ($\log(ab) = \log(a)+\log(b)$) lacked $a, b > 0$ assumptions; (2) in \texttt{natural\_language} (4 errors), 3 multi-formula sentences triggered false \texttt{EQUIV\_PROVEN} on a secondary formula despite opposite text (\textit{min} vs. \textit{max}), and 1 integral caused \texttt{PARSE\_ERROR}; (3) in \texttt{structural} (2 errors), exponent sign flips ($e^x$ vs. $e^{-x}$) and base-exponent swaps ($x^y$ vs. $y^x$) are not yet checked by \texttt{structural\_gate.py}.
+\paragraph{Error Analysis and Limitations.} Inspecting all 13 remaining errors (21.7\%) on the current \texttt{main} codebase at the predefined threshold of $\tau = 0.80$ (78.3\% accuracy, 47/60) reveals: (1) in \texttt{exact\_symbolic} (7 errors), 5 cases were flagged \texttt{NOT\_EQUIV} by SymPy but not penalized, 1 had low neural similarity (0.471), and 1 ($\log(ab) = \log(a)+\log(b)$) lacked $a, b > 0$ assumptions; (2) in \texttt{natural\_language} (4 errors), 2 multi-formula sentences (\texttt{nl\_02}, \texttt{nl\_14}) triggered false \texttt{EQUIV\_PROVEN} on a secondary formula despite opposite text, 1 unpenalized \texttt{NOT\_EQUIV} binomial fallacy (\texttt{nl\_08}), and 1 integral \texttt{PARSE\_ERROR} (\texttt{nl\_16}); (3) in \texttt{structural} (2 errors), exponent sign flips ($e^x$ vs. $e^{-x}$) and base-exponent swaps ($x^y$ vs. $y^x$) are not yet checked by \texttt{structural\_gate.py}.
 
 % ==================== SECTION 5: CONCLUSION & CONTRIBUTIONS ====================
 \section{Conclusion and Team Contributions}
-We presented a reproducible 3-stage Neuro-Symbolic Hybrid MathIR system. On the 115-query MIRB subset, Stage 1 achieves a 99.13\% query-level HitRate@50, and no overall ranking improvement over \texttt{tbs17/MathBERT} was observed (87.27\% vs. 87.33\% nDCG@10, Wilcoxon $p = 0.6121$; Stage 1+2 showed a small +1.03 percentage point gain at \texttt{wikiformula} P@5 while P@10, P@25, and nDCG@10 decreased slightly). On the 60-pair Adversarial Benchmark at the predefined threshold of $0.80$, Full Hybrid improves accuracy from 43.3\% to 70.0\% (+26.7 percentage points, F1 from 37.0\% to 71.9\%), and reaches 78.3\% (vs. 55.0\% baseline, +23.3 percentage points) at threshold $0.90$. In future work, we plan to add exponent-level checks to Stage 2, apply a calibrated penalty for \texttt{NOT\_EQUIV} in Stage 3, involve independent external annotators, and deploy the packaged REST API (\texttt{scripts/api\_server.py}), PDF extractor, and Chrome Extension (\texttt{extension/}) onto \texttt{smp-math.com} and textbook PDF collections.
+We presented a reproducible 3-stage Neuro-Symbolic Hybrid MathIR system. On the 115-query MIRB subset, Stage 1 achieves a 99.13\% query-level HitRate@50, and no overall ranking improvement over \texttt{tbs17/MathBERT} was observed (87.27\% vs. 87.33\% nDCG@10, Wilcoxon $p = 0.6121$; Stage 1+2 showed a small +1.03 percentage point gain at \texttt{wikiformula} P@5 while P@10, P@25, and nDCG@10 decreased slightly). On the 60-pair Adversarial Benchmark at the predefined threshold of 0.80, Full Hybrid improves accuracy from 43.3\% to 78.3\% (+35.0 percentage points, F1 from 37.0\% to 81.2\%), and reaches 86.7\% (vs. 55.0\% baseline, +31.7 percentage points) at threshold 0.90. Furthermore, on 30 adversarial triplets, Triplet P@1 increases from 40.0\% to 90.0\% (Wilcoxon $W = 4.0$, $p = 3.88 \times 10^{-6} < 0.05$, Cohen's $d = 1.37$), formally rejecting $H_0$ and supporting $H_1, H_2, H_3$. In future work, we plan to add exponent-level checks to Stage 2, apply a calibrated penalty for \texttt{NOT\_EQUIV} in Stage 3, involve independent external annotators, and deploy the packaged REST API (\texttt{scripts/api\_server.py}), PDF extractor, and Chrome Extension (\texttt{extension/}) onto \texttt{smp-math.com} and textbook PDF collections.
 
 \begin{table}[H]
 \centering
