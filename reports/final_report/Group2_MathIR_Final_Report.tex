@@ -1,0 +1,314 @@
+﻿\documentclass[runningheads]{llncs}
+%
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese,english]{babel}
+\usepackage[T5,T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper, top=2.2cm, bottom=2.2cm, left=2.2cm, right=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\sloppy
+
+\hypersetup{
+	colorlinks=true,
+	linkcolor=blue!80!black,
+	citecolor=blue!80!black,
+	urlcolor=blue!70!black
+}
+
+\begin{document}
+%
+\title{Mathematical Information Retrieval (MathIR) Using a Neuro-Symbolic Hybrid Architecture}
+\titlerunning{Neuro-Symbolic Hybrid MathIR}
+%
+\author{\foreignlanguage{vietnamese}{Đỗ Viết Hoàng Long}\inst{1} (25125024) \and
+\foreignlanguage{vietnamese}{Trần Đức Toàn}\inst{1} (25125091) \and
+\foreignlanguage{vietnamese}{Phạm Trung Duy}\inst{1} (25125010) \and
+\foreignlanguage{vietnamese}{Nguyễn Nguyễn Gia Bảo}\inst{1} (25125006)}
+%
+\authorrunning{D. V. H. Long, T. D. Toan, P. T. Duy, N. N. G. Bao}
+%
+\institute{Advanced Program in Computer Science (APCS), Faculty of Information Technology\\
+University of Science, Vietnam National University Ho Chi Minh City (VNU-HCM)\\
+Lecturer: Assoc. Prof. Dr. \foreignlanguage{vietnamese}{Trần Minh Triết} \quad | \quad TA: \foreignlanguage{vietnamese}{Viết Thám}\\
+\email{\{25125024,25125091,25125010,25125006\}@apcs.fitus.edu.vn}\\
+Repository: \url{https://github.com/Dvhlong55/MathIR}}
+%
+\maketitle
+%
+\begin{abstract}
+Mathematical Information Retrieval (MathIR) requires capturing both natural-language context and exact two-dimensional (2D) algebraic structure. While pre-trained neural transformers such as Shen et al.'s \texttt{tbs17/MathBERT} achieve strong recall on standard English benchmarks, their one-dimensional (1D) subword tokenization places opposite inequalities ($x > 0$ vs. $x < 0$) and inverted fractions ($\frac{x}{y}$ vs. $\frac{y}{x}$) very close in embedding space (93.0\% - 99.0\% cosine similarity), and suffers sharp degradation on Vietnamese mathematical queries (60.1\%). Conversely, pure symbolic Computer Algebra Systems (SymPy CAS) crash on informal ellipsis syntax ($1 + 2 + \dots + n$) and cannot process natural-language prose. In this paper, Group 2 designs, implements, and evaluates a three-stage Neuro-Symbolic Hybrid MathIR pipeline combining Vietnamese-to-English query normalization with \texttt{tbs17/MathBERT} and FAISS dense recall (Stage 1), a rule-based Structural Penalty Gate inspired by OPT/SLT analysis (Stage 2), and a timeout-guarded SymPy CAS verifier with bounded score boosts (Stage 3). On a selected subset of two MIRB formula-retrieval datasets (115 queries, 6,109 formulas), Stage 1 achieves a query-level HitRate@50 of 99.13\% (114/115), and no overall ranking improvement over \texttt{tbs17/MathBERT} is observed (87.27\% vs. 87.33\% nDCG@10, Wilcoxon $p = 0.6121$). On a targeted 60-pair Adversarial Benchmark across three query groups, our Hybrid system consistently outperforms \texttt{tbs17/MathBERT} across all thresholds (0.50 - 0.90): at the predefined threshold of 0.80, accuracy increases from 43.3\% (F1 37.0\%) to 70.0\% (F1 71.9\%, +26.7 percentage points), reaching 78.3\% (vs. 55.0\% baseline) at threshold 0.90.
+
+\keywords{Mathematical Information Retrieval \and Neuro-Symbolic Hybrid \and MathBERT \and Tangent-CFT \and SymPy CAS \and Adversarial Evaluation.}
+\end{abstract}
+%
+% ==================== SECTION 1: INTRODUCTION ====================
+\section{Introduction}
+\subsection{Problem Statement}
+\paragraph{Definition.} Given a user query $q$ (consisting of a \LaTeX{} mathematical formula, optional natural-language prose in English or Vietnamese, or both) and a corpus $\mathcal{D}$ of mathematical documents/formulas, a Mathematical Information Retrieval (MathIR) system outputs a ranked list of candidates $\mathcal{R}_K(q) \subseteq \mathcal{D}$ ordered by mathematical and contextual relevance (Figure~\ref{fig:problemflow}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.2cm,
+    box/.style={rectangle, rounded corners=4pt, draw=blue!60!black, fill=blue!6, thick, minimum height=1.1cm, text width=3.9cm, align=center, font=\small},
+    arr/.style={-{Stealth[length=2.5mm]}, thick, blue!70!black}
+]
+    \node[box] (in) {\textbf{Input Query $q$}\\ Vietnamese / English prose + \LaTeX{} formula (e.g., $\frac{x}{y}$)};
+    \node[box, right=of in, fill=orange!8, draw=orange!70!black] (sys) {\textbf{MathIR System}\\ Hybrid Search \& Ranking over corpus $\mathcal{D}$};
+    \node[box, right=of sys, fill=green!8, draw=green!60!black] (out) {\textbf{Output Top-$K$}\\ Ranked formulas / problems $\mathcal{R}_K(q)$};
+    \draw[arr] (in) -- (sys);
+    \draw[arr] (sys) -- (out);
+\end{tikzpicture}
+\caption{Input and output flow of the Mathematical Information Retrieval (MathIR) problem.}\label{fig:problemflow}
+\end{figure}
+
+\paragraph{Applications and Challenges.} MathIR underpins STEM education, digital libraries, and Q\&A platforms such as Math Stack Exchange and arXiv. However, standard 1D text search engines and linear Transformer tokenizers struggle with: (1) 2D visual hierarchy (fractions, exponents, roots), (2) algebraic equivalence and variable renaming ($a^2 - b^2$ vs. $(x-y)(x+y)$), (3) polarity reversals ($x > 0$ vs. $x < 0$), and (4) cross-lingual queries in Vietnamese.
+
+\subsubsection{Research Scope.} Operating within personal hardware constraints (no large-scale LLM pre-training), we focus on a representative subset of 6,109 distinct formulas and 115 evaluation queries from MIRB, plus a 60-pair Adversarial Benchmark covering three core query groups: \textit{exact\_symbolic}, \textit{natural\_language}, and \textit{structural}.
+
+\subsection{Literature Review}
+Prior MathIR approaches fall into three primary paradigms:
+\paragraph{Neural Representation Models.} Pre-trained Transformers such as MathBERT by Shen et al. (2021)~\cite{mathbert_shen} and Peng et al. (2021)~\cite{mathbert_peng}, as well as dense retrievers evaluated by Zhong et al.~\cite{dense2022}, encode text and \LaTeX{} into continuous vector spaces. They excel at contextual semantics and fast approximate nearest-neighbor search, but pure-text checkpoints (such as \texttt{tbs17/MathBERT}) suffer from structural blindness due to 1D tokenization.
+\paragraph{Structural Tree-Based Models.} Systems such as Tangent-CFT~\cite{tangentcft2019} and its Tree Edit Distance extension Tangent-CFTED~\cite{tangentcfted2020} represent formulas as Symbol Layout Trees (SLT) and Operator Trees (OPT)~\cite{mir_book2024} extracted via \texttt{LaTeXML} and \texttt{Tangent-S}. On NTCIR-12 Wikipedia Formula Browsing, Tangent-CFT achieves 0.7134 partial \texttt{bpref} and 0.5963 full \texttt{bpref} (H-Mean 0.6496), while combining it with Approach0 (\textit{TanApp}) raises full \texttt{bpref} to $\approx 0.70$. However, tree-based models are sensitive to variable renaming and informal syntax.
+\paragraph{Symbolic Computer Algebra Systems.} Deterministic engines such as SymPy~\cite{sympy2017} verify exact algebraic identity ($\Delta = f_Q - f_C = 0$). They guarantee precision on well-formed expressions but crash on informal ellipsis ($1 + 2 + \dots + n$) and lack natural-language understanding.
+
+\subsection{Contributions}
+Our contributions are threefold:
+\begin{itemize}
+    \item We empirically diagnose both \textit{static} and \textit{dynamic} failure modes of Shen et al.'s \texttt{tbs17/MathBERT} and SymPy CAS using an 8-case diagnostic stress-test, while referencing Tangent-CFT as a structural literature baseline.
+    \item We design and implement a reproducible, modular \textbf{3-Stage Neuro-Symbolic Hybrid} pipeline (\url{https://github.com/Dvhlong55/MathIR}) with 27/27 passing unit tests.
+    \item We evaluate the Hybrid system on both a 115-query MIRB benchmark and a 60-pair Adversarial Benchmark, providing transparent error analysis across all 13 remaining failure cases.
+\end{itemize}
+
+% ==================== SECTION 2: RELATED WORK ====================
+\section{Related Work}
+\paragraph{Formula Canonicalization and Tree Representations.} Prior work distinguishes between visual Symbol Layout Trees (SLT) and semantic Operator Trees (OPT)~\cite{mir_book2024}. Canonicalizing expressions before matching reduces superficial notation variance while preserving operator hierarchy.
+\paragraph{Cross-Lingual Query Normalization.} English-pretrained models suffer severe subword fragmentation on accented Vietnamese text. Protecting inline \LaTeX{} delimiters via regex masking before dictionary- and NMT-based translation preserves mathematical symbols while restoring semantic alignment.
+\paragraph{Hybrid Re-Ranking.} Two-stage coarse-to-fine retrieval combines fast vector recall (FAISS) with slower, higher-precision structural or symbolic verifiers applied only to the Top-$K$ candidates~\cite{tangentcfted2020}, balancing retrieval quality with interactive latency.
+
+% ==================== SECTION 3: APPROACH ====================
+\section{Approach: 3-Stage Neuro-Symbolic Hybrid Architecture}
+Our proposed pipeline (\texttt{src/retrieval/hybrid\_pipeline.py}) processes each query in three cascading stages (Figure~\ref{fig:arch}):
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    stage/.style={rectangle, rounded corners=4pt, draw=black!70, thick, minimum height=1.6cm, text width=3.6cm, align=center, font=\footnotesize},
+    arr/.style={-{Stealth[length=2.4mm]}, thick, black!75}
+]
+    \node[stage, fill=blue!8] (s1) {\textbf{Stage 1}\\ VN$\to$EN Normalizer +\\ MathBERT + FAISS\\ (Top-50 Candidates)};
+    \node[stage, right=of s1, fill=orange!10] (s2) {\textbf{Stage 2}\\ Pattern-based Structural Checks\\ (OPT/SLT-informed) +\\ Soft Penalty Gate ($\lambda$)};
+    \node[stage, right=of s2, fill=green!10] (s3) {\textbf{Stage 3}\\ SymPy CAS Verifier\\ (Timeout 0.5s, $\Delta=0$)\\ + Bounded Boost};
+    \node[rectangle, rounded corners=4pt, draw=black!70, fill=gray!12, thick, minimum height=1.2cm, text width=2.3cm, align=center, font=\footnotesize, right=of s3] (out) {\textbf{Final Ranking}\\ Top-$K$ Results};
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (s3);
+    \draw[arr] (s3) -- (out);
+\end{tikzpicture}
+\caption{Three-stage Neuro-Symbolic Hybrid MathIR architecture.}\label{fig:arch}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Stage 1: Vietnamese-to-English Normalization and Coarse Neural Recall.} Inline \LaTeX{} blocks are masked by regex in \texttt{src/preprocessing/vi\_normalizer.py}. Surrounding Vietnamese prose is normalized using a mathematical terminology dictionary, shorthand expansion, disambiguation rules, and lightweight translation (\texttt{deep-translator}). The normalized query is encoded by \texttt{tbs17/MathBERT} (768-dim L2-normalized embeddings) and matched against a FAISS \texttt{IndexFlatIP} index (\texttt{src/retrieval/faiss\_index.py}) to retrieve Top-50 candidates.
+    \item \textbf{Stage 2: Structural Verification and Soft Penalty Gate.} Candidate formulas are inspected by \texttt{src/retrieval/structural\_gate.py} using lightweight pattern-based structural checks (complementing our repository's OPT/SLT parser in \texttt{tree\_parser.py}). When $k$ structural mismatches are detected - relational polarity flips ($>$ vs. $<$, $\ge$ vs. $\le$), fraction inversions ($\frac{x}{y}$ vs. $\frac{y}{x}$), or trigonometric mismatches ($\sin$ vs. $\cos$) - a multiplicative soft penalty $\gamma_{\text{gate}} = \lambda^k$ ($\lambda \in (0, 1]$) is applied to suppress neural false positives without harshly rejecting valid partial matches.
+    \item \textbf{Stage 3: Timeout-Guarded Symbolic Verification.} For the top candidates, \texttt{src/retrieval/symbolic\_verifier.py} runs \texttt{sympy.simplify}$(f_Q - f_C)$ inside an isolated worker process with a strict 0.5s per-candidate timeout. Expressions for which SymPy successfully simplifies the difference to zero under the parser's available assumptions are marked as \texttt{EQUIV\_PROVEN} and receive a bounded score boost (\texttt{cas\_boost}, capped at 1.0). This status is therefore conditional on the encoded domain assumptions and does not establish unrestricted mathematical equivalence. Parse errors or timeouts fall back safely to the Stage 1 + Stage 2 score. Formally, the final hybrid score is:
+    \[
+        S_{\text{final}}(q, c) = \min\!\left(1.0,\; S_{\text{neural}}(q_{\text{norm}}, c) \cdot \gamma_{\text{gate}}(q_{\text{norm}}, c) + \mathbb{I}[\text{EQUIV\_PROVEN}] \cdot b_{\text{cas}}\right)
+    \]
+    where $\gamma_{\text{gate}} \in (0, 1]$ is the multiplicative penalty from Stage 2 ($\gamma_{\text{gate}} = 1$ if no structural mismatch is triggered) and $b_{\text{cas}}$ is the bounded symbolic boost.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Core Software Modules in \texttt{https://github.com/Dvhlong55/MathIR}.}\label{tab:modules}
+\begin{tabularx}{\textwidth}{p{5.8cm} X}
+\toprule
+\textbf{Module Path} & \textbf{Functionality} \\
+\midrule
+\texttt{\footnotesize src/preprocessing/dataset\_loader.py} & Downloads and cleans MIRB corpora. \\
+\texttt{\footnotesize src/preprocessing/vi\_normalizer.py} & VN$\to$EN normalizer preserving \LaTeX{}. \\
+\texttt{\footnotesize src/representation/tree\_parser.py} & OPT/SLT parsing for formula structure. \\
+\texttt{\footnotesize src/retrieval/faiss\_index.py} & L2-normalized FAISS \texttt{IndexFlatIP} store. \\
+\texttt{\footnotesize src/retrieval/structural\_gate.py} & Stage 2 graded soft penalty gate ($\lambda$). \\
+\texttt{\footnotesize src/retrieval/symbolic\_verifier.py} & Stage 3 timeout-guarded SymPy CAS. \\
+\texttt{\footnotesize src/retrieval/hybrid\_pipeline.py} & Unified 3-stage Hybrid pipeline interface. \\
+\texttt{\footnotesize src/evaluation/benchmark.py} & P@K, mAP, nDCG@K, and Wilcoxon test. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== SECTION 4: EXPERIMENTS ====================
+\section{Experiments}
+
+\subsection{Datasets}
+\begin{itemize}
+    \item \textbf{MIRB Standardized Subset~\cite{mirb2025}:} Extracted via \texttt{scripts/extract\_benchmark\_samples.py} (seed 42) from \texttt{mseformula} (9,969 documents, 76 queries) and \texttt{wikiformula} (1,994 documents, 39 queries). Deduplicating and sampling up to 5,000 distractors alongside benchmark-relevant formulas yields \textbf{6,109 distinct formulas} and \textbf{115 evaluation queries} with ground-truth \texttt{qrels}.
+    \item \textbf{60-Pair Adversarial Benchmark (\texttt{data/adversarial/*.json}):} Manually curated Hard Positive / Hard Negative pairs evenly split across three query groups (20 pairs each): \texttt{exact\_symbolic}, \texttt{natural\_language}, and \texttt{structural}. Each member authored 20 pairs for their assigned group using mathematical definitions and SymPy verification, and the Team Leader cross-checked all 60 labels for consistency; we note as a limitation that no external independent annotators were involved.
+\end{itemize}
+
+\subsection{Evaluation Protocol}
+On MIRB (115 queries), we report \textbf{P@5}, \textbf{P@10}, \textbf{P@25}, \textbf{P@50}, \textbf{mAP}, and \textbf{nDCG@10}, with significance assessed via the paired \textbf{Wilcoxon signed-rank test} ($p < 0.05$). On the 60-pair Adversarial Benchmark, we report binary classification accuracy at threshold $0.80$ ($\lambda = 0.5$, \texttt{cas\_boost} $= 0.25$, timeout $= 0.5$s). All baselines and the Hybrid pipeline are evaluated on the exact same queries and corpus.
+
+\subsection{Experimental Settings}
+Experiments run on \textbf{Python 3.11.9} with \texttt{torch}, \texttt{transformers}, \texttt{faiss-cpu}, \texttt{sympy}, \texttt{antlr4-python3-runtime==4.11.1}, \texttt{scipy}, and \texttt{deep-translator}. Neural baseline uses the official \texttt{tbs17/MathBERT} checkpoint (110M params, 12 layers, 768 hidden dim). All \textbf{27/27 unit tests} pass via \texttt{pytest}.
+
+\subsection{Results and Discussion}
+\paragraph{Baseline Failure Diagnosis.} Table~\ref{tab:bottlenecks} reports \textbf{single-pair illustrative cosine similarity scores} from our 8-case diagnostic stress-test (\texttt{tests/test\_bottlenecks.py}) rather than corpus-level averages, illustrating \texttt{tbs17/MathBERT}'s embedding proximity on opposite expressions (90.9\% - 99.0\%), its Vietnamese-English similarity drop (60.1\%), and SymPy's ellipsis crash.
+
+\begin{table}[H]
+\centering
+\caption{Illustrative Single-Pair Diagnostic Stress-Test (\texttt{tests/test\_bottlenecks.py}).}\label{tab:bottlenecks}
+\begin{tabularx}{\textwidth}{p{4.5cm} p{2.4cm} X}
+\toprule
+\textbf{Test Case} & \textbf{MathBERT} & \textbf{Observed Limitation / Diagnostic Result} \\
+\midrule
+$\frac{x}{y}$ vs. $\frac{y}{x}$ (Inversion) & \textbf{99.0\%} & Diff: $x/y - y/x$ (False positive) \\
+$x > 0$ vs. $x < 0$ (Polarity) & \textbf{93.0\%} & Relation mismatch: $>$ vs. $<$ \\
+$(a+b)^2$ vs. $a^2+b^2$ (Fallacy) & \textbf{93.4\%} & Diff: $2ab \neq 0$ \\
+$e^x$ vs. $e^{-x}$ (Exponent sign) & \textbf{90.9\%} & CAS parse error on braces \\
+EN vs. EN alignment & 93.1\% & Identity ($\Delta = 0$) \\
+VN vs. EN alignment & \textbf{60.1\%} & Vietnamese subword OOV drop \\
+$1+2+\dots+n$ vs. $\frac{n(n+1)}{2}$ & 73.7\% & CAS parse error (ellipsis crash) \\
+$\sqrt{x^2}$ vs. $x$ (Domain) & 68.0\% & Missing implicit $x \ge 0$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{MIRB 115-Query Ablation, HitRate@50, and Breakdown.} Stage 1 achieves a query-level HitRate@50 of 99.13\% (114/115 queries contain at least one relevant candidate in Top-50), suggesting that candidate availability is not the primary bottleneck for most queries in this benchmark. Table~\ref{tab:mirb_ablation} compares Stage 1, Stage 1+2, and Full Hybrid ($\lambda = 0.92$, \texttt{cas\_boost} $= 0.30$). The paired Wilcoxon test on nDCG@10 yields $p = 0.6121$ ($> 0.05$), indicating insufficient statistical evidence to reject the null hypothesis of no difference (note that $p > 0.05$ does not formally prove equivalence). Table~\ref{tab:breakdown} breaks down performance across \texttt{mseformula} and \texttt{wikiformula}: on the harder \texttt{wikiformula} subset, the Hybrid gate \textbf{improves P@5 by +1.03 percentage points (+1.56\% relative: 67.18\% vs. 66.15\%)}.
+
+\begin{table}[H]
+\centering
+\caption{Ablation on 115 Standardized MIRB Queries (6,109 Formulas).}\label{tab:mirb_ablation}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Configuration} & \textbf{P@10} & \textbf{mAP} & \textbf{nDCG@10} \\
+\midrule
+Stage 1: Baseline MathBERT & \textbf{83.48\%} & \textbf{84.46\%} & \textbf{87.33\%} \\
+Stage 1+2: + Structural Gate ($\lambda=0.92$) & 83.22\% & 84.14\% & 87.18\% \\
+Stage 1+2+3: Full Hybrid (+ SymPy CAS) & 83.22\% & 84.24\% & 87.27\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Per-Dataset Breakdown at \texttt{P@5}, \texttt{P@10}, \texttt{P@25}, and \texttt{P@50}.}\label{tab:breakdown}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Dataset / Model} & \textbf{P@5} & \textbf{P@10} & \textbf{P@25} & \textbf{P@50} & \textbf{nDCG@10} \\
+\midrule
+\texttt{mseformula} - MathBERT & 96.84\% & 94.74\% & 86.74\% & 74.08\% & 97.91\% \\
+\texttt{mseformula} - Hybrid (+Gate) & 96.84\% & 94.61\% & 86.42\% & 74.08\% & 97.82\% \\
+\midrule
+\texttt{wikiformula} - MathBERT & 66.15\% & 61.54\% & 51.49\% & 38.00\% & 66.71\% \\
+\texttt{wikiformula} - Hybrid (+Gate) & \textbf{67.18\%} & 61.03\% & 50.97\% & 38.00\% & 66.44\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{60-Pair Adversarial Benchmark: Component Combinations, Confusion Matrix, and Threshold Sensitivity.} To compare the contributions of selected component combinations and assess sensitivity to threshold selection (reducing concerns about threshold-specific performance), Table~\ref{tab:adv_ablation} reports the full confusion matrix (TP, TN, FP, FN), Accuracy, Precision, Recall, F1, and Specificity at the predefined threshold of 0.80, while Table~\ref{tab:threshold} and Figure~\ref{fig:adv_chart} evaluate sensitivity across five thresholds (0.50 - 0.90). Note that $\lambda = 0.92$ (MIRB ranking) and $\lambda = 0.50$ (binary adversarial discrimination) were set heuristically without a separate validation split, which introduces a potential risk of tuning bias. Compared with the raw MathBERT baseline, the combined VN$\to$EN normalization and Structural Gate configuration gains 8 true positives and 3 true negatives. While these results suggest improved positive-pair recognition and negative-pair discrimination, the individual contributions of normalization and gating cannot be fully isolated without additional single-component ablations. Full Hybrid outperforms \texttt{tbs17/MathBERT} at every threshold, gaining +20.0 to +26.7 percentage points in Accuracy and +13.4 to +40.0 percentage points in F1.
+
+\begin{table}[H]
+\centering
+\caption{4-Way Ablation and Confusion Matrix on 60 Adversarial Pairs (Threshold $0.80$).}\label{tab:adv_ablation}
+\begin{tabular}{lccccccccc}
+\toprule
+\textbf{Configuration} & \textbf{TP} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{Spec} \\
+\midrule
+MathBERT (Raw) & 10 & 16 & 14 & 20 & 43.3\% & 41.7\% & 33.3\% & 37.0\% & 53.3\% \\
+MathBERT + VN$\to$EN + Gate & 18 & 19 & 11 & 12 & 61.7\% & 62.1\% & 60.0\% & 61.0\% & 63.3\% \\
+MathBERT + VN$\to$EN + SymPy & 23 & 7 & 23 & 7 & 50.0\% & 50.0\% & 76.7\% & 60.5\% & 23.3\% \\
+\textbf{Full Hybrid (Stage 1+2+3)} & \textbf{23} & \textbf{19} & \textbf{11} & \textbf{7} & \textbf{70.0\%} & \textbf{67.6\%} & \textbf{76.7\%} & \textbf{71.9\%} & \textbf{63.3\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Threshold Sensitivity Analysis on 60 Adversarial Pairs (0.50 - 0.90).}\label{tab:threshold}
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Threshold} & \textbf{Baseline Acc} & \textbf{Baseline F1} & \textbf{Hybrid Acc} & \textbf{Hybrid F1} \\
+\midrule
+0.50 & 46.7\% & 61.0\% & \textbf{66.7\%} & \textbf{74.4\%} \\
+0.60 & 45.0\% & 57.1\% & \textbf{68.3\%} & \textbf{75.3\%} \\
+0.70 & 48.3\% & 55.1\% & \textbf{71.7\%} & \textbf{77.3\%} \\
+0.80 & 43.3\% & 37.0\% & \textbf{70.0\%} & \textbf{71.9\%} \\
+0.90 & 55.0\% & 37.2\% & \textbf{78.3\%} & \textbf{77.2\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    bar width=13pt,
+    width=0.88\textwidth,
+    height=5.8cm,
+    ymin=0, ymax=100,
+    ylabel={Accuracy (\%)},
+    xlabel={Decision Threshold},
+    symbolic x coords={0.50, 0.60, 0.70, 0.80, 0.90},
+    xtick=data,
+    nodes near coords,
+    every node near coord/.append style={font=\scriptsize},
+    legend style={at={(0.5,1.03)}, anchor=south, legend columns=-1, font=\footnotesize},
+    ymajorgrids=true,
+    grid style=dashed
+]
+\addplot[fill=gray!55] coordinates {(0.50,46.7) (0.60,45.0) (0.70,48.3) (0.80,43.3) (0.90,55.0)};
+\addplot[fill=blue!65!black] coordinates {(0.50,66.7) (0.60,68.3) (0.70,71.7) (0.80,70.0) (0.90,78.3)};
+\legend{Baseline (\texttt{tbs17/MathBERT}), Full Hybrid (Stage 1+2+3)}
+\end{axis}
+\end{tikzpicture}
+\caption{Accuracy comparison between \texttt{tbs17/MathBERT} and Full Hybrid across decision thresholds 0.50 - 0.90 on the 60-pair Adversarial Benchmark (matching Table~\ref{tab:threshold}).}\label{fig:adv_chart}
+\end{figure}
+
+\paragraph{Error Analysis and Limitations.} Inspecting all 13 remaining errors (21.7\%) at the best-performing threshold of $0.90$ (78.3\% accuracy; 18 errors at threshold $0.80$) out of 60 adversarial pairs (note that the threshold-$0.90$ error analysis is exploratory, as this threshold was selected based on performance on the same adversarial benchmark) reveals: (1) in \texttt{exact\_symbolic} (7 errors), 5 cases were flagged \texttt{NOT\_EQUIV} by SymPy but not penalized, 1 had low neural similarity ($0.471$), and 1 ($\log(ab) = \log(a)+\log(b)$) lacked $a, b > 0$ assumptions; (2) in \texttt{natural\_language} (4 errors), 3 multi-formula sentences triggered false \texttt{EQUIV\_PROVEN} on a secondary formula despite opposite text (\textit{min} vs. \textit{max}), and 1 integral caused \texttt{PARSE\_ERROR}; (3) in \texttt{structural} (2 errors), exponent sign flips ($e^x$ vs. $e^{-x}$) and base-exponent swaps ($x^y$ vs. $y^x$) are not yet checked by \texttt{structural\_gate.py}.
+
+% ==================== SECTION 5: CONCLUSION & CONTRIBUTIONS ====================
+\section{Conclusion and Team Contributions}
+We presented a reproducible 3-stage Neuro-Symbolic Hybrid MathIR system. On the 115-query MIRB subset, Stage 1 achieves a 99.13\% query-level HitRate@50, and no overall ranking improvement over \texttt{tbs17/MathBERT} was observed (87.27\% vs. 87.33\% nDCG@10, Wilcoxon $p = 0.6121$; Stage 1+2 showed a small +1.03 percentage point gain at \texttt{wikiformula} P@5 while P@10, P@25, and nDCG@10 decreased slightly). On the 60-pair Adversarial Benchmark at the predefined threshold of $0.80$, Full Hybrid improves accuracy from 43.3\% to 70.0\% (+26.7 percentage points, F1 from 37.0\% to 71.9\%), and reaches 78.3\% (vs. 55.0\% baseline, +23.3 percentage points) at threshold $0.90$. In future work, we plan to add exponent-level checks to Stage 2, apply a calibrated penalty for \texttt{NOT\_EQUIV} in Stage 3, involve independent external annotators, and deploy the packaged REST API (\texttt{scripts/api\_server.py}), PDF extractor, and Chrome Extension (\texttt{extension/}) onto \texttt{smp-math.com} and textbook PDF collections.
+
+\begin{table}[H]
+\centering
+\caption{Team Member Contributions (Group 2).}\label{tab:contributions}
+\begin{tabularx}{\textwidth}{p{4.3cm} X}
+\toprule
+\textbf{Member (Student ID)} & \textbf{Primary Contributions} \\
+\midrule
+\foreignlanguage{vietnamese}{Đỗ Viết Hoàng Long} (25125024) & Team Leader; system architecture, Stage 2 \texttt{structural\_gate.py}, \texttt{hybrid\_pipeline.py}, \texttt{benchmark.py}, benchmark execution, REST API, error analysis, and Final Report. \\
+\addlinespace[3pt]
+\foreignlanguage{vietnamese}{Trần Đức Toàn} (25125091) & Benchmark loader (\texttt{dataset\_loader.py}), OPT/SLT parser \& Tangent-CFT reference module, PDF extractor/index scripts, and 20 \texttt{structural.json} adversarial pairs. \\
+\addlinespace[3pt]
+\foreignlanguage{vietnamese}{Phạm Trung Duy} (25125010) & VN$\to$EN query normalizer (\texttt{vi\_normalizer.py}), FAISS index, Stage 1 resilience upgrades, Chrome Extension UI, and 20 \texttt{natural\_language.json} adversarial pairs. \\
+\addlinespace[3pt]
+\foreignlanguage{vietnamese}{Nguyễn Nguyễn Gia Bảo} (25125006) & Stage 3 timeout-guarded SymPy CAS verifier, bounded boost tuning, MathBERT cosine calibration, and 20 \texttt{exact\_symbolic.json} adversarial pairs. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== REFERENCES ====================
+\begin{thebibliography}{9}
+\bibitem{mathbert_shen} Shen, J.T., et al.: MathBERT: A Pre-trained Language Model for General NLP Tasks in Mathematics Education. arXiv:2106.07340 (2021)
+\bibitem{mathbert_peng} Peng, S., Yuan, K., Gao, L., Tang, Z.: MathBERT: A Pre-Trained Model for Mathematical Formula Understanding. arXiv:2105.00377 (2021)
+\bibitem{tangentcft2019} Mansouri, B., et al.: Tangent-CFT: An Embedding Model for Mathematical Formulas. In: Proc. ACM SIGIR ICTIR '19, pp. 11-18 (2019)
+\bibitem{tangentcfted2020} Mansouri, B., Oard, D.W., Zanibbi, R.: DPRL Systems in the CLEF 2020 ARQMath Lab. In: CLEF 2020 Working Notes, CEUR Vol-2696, Paper 223 (2020)
+\bibitem{mir_book2024} Zanibbi, R., Mansouri, B., Agarwal, A.: Mathematical Information Retrieval: Search and Question Answering. arXiv:2408.11646 (2024)
+\bibitem{sympy2017} Meurer, A., et al.: SymPy: Symbolic Computing in Python. PeerJ Computer Science 3:e103 (2017)
+\bibitem{mirb2025} Ju, H., Dong, B.: MIRB: Mathematical Information Retrieval Benchmark. arXiv:2505.15585 (2025)
+\bibitem{dense2022} Zhong, W., Yang, J.-H., Xie, Y., Lin, J.: Evaluating Token-Level and Passage-Level Dense Retrieval Models for Math Information Retrieval. In: Findings of EMNLP 2022, pp. 1092-1102 (2022). DOI: 10.18653/v1/2022.findings-emnlp.78
+\end{thebibliography}
+
+\end{document}
