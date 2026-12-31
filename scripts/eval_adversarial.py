@@ -25,6 +25,7 @@ def main():
         print("No adversarial JSON files found.")
         return
 
+    show_errors = "--show-errors" in sys.argv
     embedder = MathBERTEmbedder()
     pipe = HybridMathIRPipeline(lambda_penalty=0.5, cas_boost=0.25, use_stage2=True, use_stage3=True)
 
@@ -33,6 +34,7 @@ def main():
             items = json.load(open(fpath, "r", encoding="utf-8"))
             group_name = os.path.basename(fpath).replace(".json", "")
             base_ok, hyb_ok = 0, 0
+            errors = []
             for it in items:
                 q_raw, c_raw, label = it["query"], it["candidate"], it["label"]
                 q_norm = normalize_vi_to_en(q_raw)
@@ -54,9 +56,16 @@ def main():
                     base_ok += 1
                 if hyb_pred == label:
                     hyb_ok += 1
+                elif show_errors:
+                    errors.append(
+                        f"  [ERR] {it['id']} | true={label} | final={res.final_score:.3f} "
+                        f"(sim={norm_sim:.3f}, cas={vres.status.value}, gate={res.gate_reasons}) | {it.get('note', '')}"
+                    )
 
             n = len(items)
             print(f"[{group_name:18s}] n={n:2d} | Baseline Acc: {base_ok/n*100:5.1f}% | Hybrid Acc: {hyb_ok/n*100:5.1f}%")
+            for err in errors:
+                print(err)
 
 
 if __name__ == "__main__":
